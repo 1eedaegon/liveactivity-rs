@@ -19,14 +19,14 @@ A tap -> the AAR's receiver stores it -> sync_events() -> the event sink
 
 ## 1. Add the AAR
 
-Put `liveupdate-android-0.12.1.aar` from liveupdate's
+Put `liveupdate-android-0.12.2.aar` from liveupdate's
 [release](https://github.com/1eedaegon/liveupdate-rs/releases) into `app/libs/`. The AAR is written
 in Kotlin, and a file dependency brings no dependencies of its own, so add the Kotlin standard
 library too, and in a watch application the library of [its Ongoing Activity](#a-watch):
 
 ```kotlin
 dependencies {
-    implementation(files("libs/liveupdate-android-0.12.1.aar"))
+    implementation(files("libs/liveupdate-android-0.12.2.aar"))
     implementation("org.jetbrains.kotlin:kotlin-stdlib:2.2.10") // or newer
     implementation("androidx.wear:wear-ongoing:1.1.0") // a watch application only
 }
@@ -519,8 +519,9 @@ like any other notification, unless the activity is kept local. This crate ran o
 
 A phone's activity can stay off a paired watch where it would be bridged there (liveupdate 0.9.0):
 `AndroidOptions::new(visibility).with_local_only(true)` for a layout keeps every snapshot of the activity local,
-and `local_only: true` in the presentation of an Android content keeps that snapshot local. Android does not
-take back a copy that a watch has already got. `capabilities().android_presentation.local_only` says whether the
+and `local_only: true` in the presentation of an Android content keeps that snapshot local, where the watch's
+bridge honors it: Galaxy Wearable sent a local-only notification that was not ongoing to a Galaxy Watch4
+(liveupdate 0.12.2). Android does not take back a copy that a watch has already got. `capabilities().android_presentation.local_only` says whether the
 AAR does it; where it does not, such a start or update is `UNSUPPORTED_FEATURE` and posts nothing, since an
 earlier AAR would send the activity to the watch.
 
@@ -530,6 +531,13 @@ Or the other way: a phone's activity reaches a paired watch through a mirror (li
 notification then stays on the phone, and a second one, not ongoing, so that a watch's bridge takes it, carries the
 same content to the watch; the phone lists it too, quietly. A revision that alerts alerts through the mirror only.
 A person who removes the mirror stops it for that activity, and the activity's end or dismissal removes it.
+From liveupdate 0.12.2 the mirror's group has a summary of its own (tag `liveupdate-rs-watch-group:<id>`), so a
+revision that alerts vibrates the watch once; before, Android 16 grouped the lone mirror again about 3 s after
+the post and posted it a second time. Measured by liveupdate on a worn Galaxy Watch4: Galaxy Wearable holds back a
+quiet update of the mirror (`ALERT_MUTE`) until the next revision that alerts, so the watch's card shows the start
+and every revision with `alert: true`; it shows the summary and the mirror as one card. A mirrored activity is two
+posts a revision, three at its start and on a revision that alerts, and Android drops an application's updates
+above about five a second.
 `capabilities().android_presentation.watch_mirror` is true on a phone with this AAR and false on a watch and with an
 earlier AAR, where such a start or update is `UNSUPPORTED_FEATURE`. Kept local and mirrored at once is
 `INVALID_INPUT`.

@@ -91,7 +91,8 @@ pub struct AndroidOptions {
     /// Whether the activity stays on the device it is posted on, so that a paired watch does not get it, where the
     /// device offers that (`local_only` in the capabilities): `true` goes with every snapshot of the activity, the
     /// projected ones and an Android content, whatever that says of it. Sent to the watch when absent. A device
-    /// that does not offer it answers `UNSUPPORTED_FEATURE`.
+    /// that does not offer it answers `UNSUPPORTED_FEATURE`. A watch's bridge may not honor it: Galaxy Wearable
+    /// sent a local-only notification that was not ongoing to a Galaxy Watch4.
     #[serde(default, deserialize_with = "non_null", skip_serializing_if = "none")]
     pub local_only: Option<bool>,
     /// Whether a second notification of the activity, the mirror, carries it to a paired watch, where the device

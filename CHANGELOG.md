@@ -4,6 +4,13 @@ Releases are prepared by `tools/release.sh` from the subjects of the commits sin
 
 ## Unreleased
 
+## 0.16.2 - 2026-11-29
+
+- chore: the Android push docs say what serializes a push and a call, and what the push capability needs (#47) (`cde12d3`)
+- chore: activitykit 0.9.3 (#48) (`6403d9f`)
+- chore: liveupdate 0.12.1 (#49) (`98514fc`)
+- docs: liveupdate 0.12.2, whose watch mirror alerts a watch once, and what Galaxy Wearable does with a mirror and a local-only activity (#50) (`546cc15`)
+
 ## 0.16.1 - 2026-11-27
 
 - docs: the platforms, the engines and server pushes at the top of the README, and the crate's search terms (#46) (`0a92547`)

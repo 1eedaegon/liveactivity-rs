@@ -5,17 +5,15 @@ use crate::{
 };
 
 pub(crate) fn start_request(input: StartInput) -> liveupdate::StartRequest {
-    liveupdate::StartRequest {
-        activity_key: input.activity_key,
-        schema_version: input.schema_version,
-        template: template(input.template),
-        fallback: fallback(input.fallback),
-        visibility: liveupdate::Visibility::Private,
-        snapshot: live_snapshot(input.snapshot),
-        placement: liveupdate::Placement::Tagged,
-        // The template contract has no scheduled start.
-        start_at: None,
-    }
+    // Tagged, and no scheduled start: the template contract has none.
+    liveupdate::StartRequest::new(
+        input.activity_key,
+        fallback(input.fallback),
+        liveupdate::Visibility::Private,
+        live_snapshot(input.snapshot),
+    )
+    .with_schema_version(input.schema_version)
+    .with_template(template(input.template))
 }
 
 pub(crate) fn activity_record(record: liveupdate::ActivityRecord) -> crate::Result<ActivityRecord> {
@@ -164,25 +162,20 @@ fn contract_code(code: &str) -> String {
 }
 
 pub(crate) fn live_snapshot(value: Snapshot) -> liveupdate::Snapshot {
-    liveupdate::Snapshot {
-        revision: value.revision,
-        title: value.title,
-        status: value.status,
-        progress: value.progress,
-        timer: value.timer.map(|timer| liveupdate::Timer {
-            started_at: timer.started_at,
-            ends_at: timer.ends_at,
-        }),
-        stale_at: value.stale_at,
-        presentation: None,
-    }
+    let mut snapshot = liveupdate::Snapshot::new(value.revision, value.title, value.status);
+    snapshot.progress = value.progress;
+    snapshot.timer = value
+        .timer
+        .map(|timer| liveupdate::Timer::new(timer.started_at, timer.ends_at));
+    snapshot.stale_at = value.stale_at;
+    snapshot
 }
 
 pub(crate) fn end_policy(value: crate::EndPolicy) -> liveupdate::EndPolicy {
     match value {
         crate::EndPolicy::Immediate {} => liveupdate::EndPolicy::Immediate,
         crate::EndPolicy::Default {} => liveupdate::EndPolicy::Default,
-        crate::EndPolicy::After { at } => liveupdate::EndPolicy::After { at },
+        crate::EndPolicy::After { at } => liveupdate::EndPolicy::after(at),
     }
 }
 
@@ -291,27 +284,19 @@ mod tests {
     }
     #[test]
     fn the_android_boundary_adds_the_backend_to_liveupdate_records() {
-        let record = activity_record(liveupdate::ActivityRecord {
-            id: "handle".into(),
-            activity_key: "delivery:1".into(),
-            schema_version: 1,
-            template: liveupdate::Template::Progress,
-            snapshot: liveupdate::Snapshot {
-                revision: 2,
-                title: "Delivery".into(),
-                status: "Arriving".into(),
-                progress: Some(0.75),
-                timer: None,
-                stale_at: None,
-                presentation: None,
-            },
-            state: liveupdate::ActivityState::Active,
-            visibility: liveupdate::Visibility::Unknown,
-            degraded_features: vec!["nativeLiveActivity".into()],
-            promotion_requested: true,
-            promotion_state: liveupdate::PromotionState::NotPromoted,
-            start_at: None,
-        })
+        let record = activity_record(
+            liveupdate::ActivityRecord::new(
+                "handle",
+                "delivery:1",
+                liveupdate::Snapshot::new(2, "Delivery", "Arriving").with_progress(0.75),
+                liveupdate::ActivityState::Active,
+                true,
+                liveupdate::PromotionState::NotPromoted,
+            )
+            .with_schema_version(1)
+            .with_template(liveupdate::Template::Progress)
+            .with_degraded_features(vec!["nativeLiveActivity".into()]),
+        )
         .unwrap();
 
         assert_eq!(record.backend, Backend::AndroidNotification);
@@ -333,40 +318,30 @@ mod tests {
     }
     #[test]
     fn a_core_snapshot_with_a_presentation_is_not_guessed_into_the_v1_contract() {
-        let presentation =
+        let presentation: liveupdate::AndroidPresentation =
             serde_json::from_value(serde_json::json!({ "style": { "kind": "standard" } })).unwrap();
-        let record = activity_record(liveupdate::ActivityRecord {
-            id: "handle".into(),
-            activity_key: "delivery:1".into(),
-            schema_version: 1,
-            template: liveupdate::Template::Progress,
-            snapshot: liveupdate::Snapshot {
-                revision: 2,
-                title: "Delivery".into(),
-                status: "Arriving".into(),
-                progress: Some(0.75),
-                timer: None,
-                stale_at: None,
-                presentation: Some(presentation),
-            },
-            state: liveupdate::ActivityState::Active,
-            visibility: liveupdate::Visibility::Unknown,
-            degraded_features: Vec::new(),
-            promotion_requested: false,
-            promotion_state: liveupdate::PromotionState::NotApplicable,
-            start_at: None,
-        });
+        let record = activity_record(
+            liveupdate::ActivityRecord::new(
+                "handle",
+                "delivery:1",
+                liveupdate::Snapshot::new(2, "Delivery", "Arriving")
+                    .with_progress(0.75)
+                    .with_presentation(presentation),
+                liveupdate::ActivityState::Active,
+                false,
+                liveupdate::PromotionState::NotApplicable,
+            )
+            .with_schema_version(1)
+            .with_template(liveupdate::Template::Progress),
+        );
         assert_eq!(record.unwrap_err().code, "NATIVE_ERROR");
     }
     #[test]
     fn capabilities_and_errors_keep_stable_public_values() {
         let converted = capabilities(
-            liveupdate::Capabilities {
-                supported: true,
-                notifications_enabled: true,
-                promotion_enabled: false,
-                presentation: liveupdate::PresentationCapabilities::default(),
-            },
+            liveupdate::Capabilities::default()
+                .with_supported(true)
+                .with_notifications_enabled(true),
             true,
         );
         assert_eq!(converted.backend, Backend::AndroidNotification);
@@ -383,7 +358,7 @@ mod tests {
         assert_eq!(converted.message, "Activity revision is stale.");
         assert_eq!(
             end_policy(crate::EndPolicy::After { at: 42 }),
-            liveupdate::EndPolicy::After { at: 42 },
+            liveupdate::EndPolicy::after(42),
         );
     }
     #[test]

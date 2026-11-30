@@ -167,10 +167,8 @@ fn req_a_040_the_options_of_a_mirrored_start() {
         json!({"visibility":"private"})
     );
     // An Android content mirrors its own snapshot: liveupdate's member, left out when false.
-    let presentation = AndroidPresentation {
-        watch_mirror: true,
-        ..AndroidPresentation::new(PresentationStyle::Standard)
-    };
+    let presentation =
+        AndroidPresentation::new(PresentationStyle::Standard).with_watch_mirror(true);
     assert_eq!(
         serde_json::to_value(&presentation).unwrap()["watchMirror"],
         true
@@ -200,10 +198,7 @@ fn req_a_032_the_options_of_a_start_kept_off_the_watch() {
         json!({"visibility":"private"})
     );
     // An Android content keeps its own snapshot off the watch: liveupdate's member, left out when false.
-    let presentation = AndroidPresentation {
-        local_only: true,
-        ..AndroidPresentation::new(PresentationStyle::Standard)
-    };
+    let presentation = AndroidPresentation::new(PresentationStyle::Standard).with_local_only(true);
     assert_eq!(
         serde_json::to_value(&presentation).unwrap()["localOnly"],
         true
@@ -282,33 +277,23 @@ fn req_c_012_a_layout_is_built_on_activitykits_constructors() {
 fn req_c_012_the_reexported_vocabulary_is_built_on_its_constructors() {
     // REQ-C-012
     // liveupdate's constructors, through this crate: a member that liveupdate adds later is left at its default.
-    let track = ProgressStyle {
-        points: vec![ProgressPoint::new(60)],
-        styled_by_progress: true,
-        ..ProgressStyle::new(40, vec![ProgressSegment::new(60), ProgressSegment::new(40)])
-    };
-    let presentation = AndroidPresentation {
-        public_version: Some(PublicVersion::new("Ride", "On the way")),
-        samsung_now_bar: Some(SamsungNowBar::default()),
-        chronometer: Some(TimerStyle::new(
+    let track = ProgressStyle::new(40, vec![ProgressSegment::new(60), ProgressSegment::new(40)])
+        .with_points(vec![ProgressPoint::new(60)])
+        .with_styled_by_progress(true);
+    let presentation = AndroidPresentation::new(PresentationStyle::Progress(track))
+        .with_public_version(PublicVersion::new("Ride", "On the way"))
+        .with_samsung_now_bar(SamsungNowBar::default())
+        .with_chronometer(TimerStyle::new(
             liveactivity::liveupdate::Timer::new(10, 20),
             true,
-        )),
-        ..AndroidPresentation::new(PresentationStyle::Progress(track))
-    };
+        ));
     // A presentation carries a watch's Ongoing Activity unless it says otherwise, and then says nothing of it.
     assert!(presentation.wear_ongoing_activity);
     let written = serde_json::to_value(&presentation).unwrap();
     assert!(written.get("wearOngoingActivity").is_none());
     assert_eq!(written["publicVersion"]["title"], "Ride");
 
-    let metrics = MetricStyle::new(vec![Metric::new(
-        "Steps",
-        MetricValue::Integer {
-            value: 42,
-            unit: None,
-        },
-    )]);
+    let metrics = MetricStyle::new(vec![Metric::new("Steps", MetricValue::integer(42, None))]);
     let styles = [
         PresentationStyle::Standard,
         PresentationStyle::BigText(BigTextStyle::new("A long text")),
@@ -340,10 +325,7 @@ fn req_a_028_a_progress_style_from_its_constructor_is_styled_by_its_progress() {
         serde_json::from_value(json!({ "progress": 40, "segments": [{ "length": 100 }] })).unwrap();
     assert!(!read.styled_by_progress);
     // And what the constructor built can still be turned off.
-    let plain = ProgressStyle {
-        styled_by_progress: false,
-        ..built
-    };
+    let plain = built.with_styled_by_progress(false);
     assert!(
         serde_json::to_value(&plain)
             .unwrap()

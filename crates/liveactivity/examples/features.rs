@@ -241,14 +241,12 @@ async fn android_content(live: &LiveActivity, id: &str) -> Result<()> {
     snapshot.android = Some(AndroidContent::new(
         "Delivery 7",
         "2 stops away",
-        AndroidPresentation {
-            // The text of the status chip, at most 7 characters.
-            short_critical_text: Some("8 min".into()),
-            // Built on its constructor, a track shows what is ahead of the progress fainter.
-            ..AndroidPresentation::new(PresentationStyle::Progress(ProgressStyle::new(
-                60, segments,
-            )))
-        },
+        // Built on its constructor, a track shows what is ahead of the progress fainter.
+        AndroidPresentation::new(PresentationStyle::Progress(ProgressStyle::new(
+            60, segments,
+        )))
+        // The text of the status chip, at most 7 characters.
+        .with_short_critical_text("8 min"),
     ));
     live.update_layout(LayoutUpdateInput::new(id, snapshot))
         .await?;
@@ -262,34 +260,30 @@ async fn android_links_and_extras(live: &LiveActivity, id: &str, ends_at: u64) -
     let offered = capabilities.android_presentation.unwrap_or_default();
     let values = values! { "title" => "Delivery 7", "done" => 0.8 }.into_inner();
     let mut snapshot = LayoutSnapshot::new(4, values);
+    let mut presentation = AndroidPresentation::new(PresentationStyle::Standard)
+        // An action that opens a URL sends no tap.
+        .with_actions(if offered.links {
+            vec![NotificationAction::new("map", "Map").with_open_url("myapp://delivery/7/map")]
+        } else {
+            Vec::new()
+        })
+        // In a watch application: this snapshot stays in the tray, off the watch face.
+        .with_wear_ongoing_activity(false);
+    // A member that may stay `None` is assigned. A tap on the notification opens this URL in the application.
+    presentation.open_url = offered.links.then(|| "myapp://delivery/7".into());
+    // A countdown in the header, beside the style.
+    presentation.chronometer = offered
+        .chronometer
+        .then(|| TimerStyle::new(Timer::new(ends_at - 240_000, ends_at), true));
+    // What a secure lock screen shows of an activity that started as private.
+    presentation.public_version = offered
+        .public_version
+        .then(|| PublicVersion::new("Delivery", "On the way"));
+    presentation.sub_text = offered.branding.then(|| "Mochi Express".into());
     snapshot.android = Some(AndroidContent::new(
         "Delivery 7",
         "At the door in 4 minutes",
-        AndroidPresentation {
-            // A tap on the notification opens this URL in the application.
-            open_url: offered.links.then(|| "myapp://delivery/7".into()),
-            // An action that opens a URL sends no tap.
-            actions: if offered.links {
-                vec![NotificationAction {
-                    open_url: Some("myapp://delivery/7/map".into()),
-                    ..NotificationAction::new("map", "Map")
-                }]
-            } else {
-                Vec::new()
-            },
-            // A countdown in the header, beside the style.
-            chronometer: offered
-                .chronometer
-                .then(|| TimerStyle::new(Timer::new(ends_at - 240_000, ends_at), true)),
-            // What a secure lock screen shows of an activity that started as private.
-            public_version: offered
-                .public_version
-                .then(|| PublicVersion::new("Delivery", "On the way")),
-            sub_text: offered.branding.then(|| "Mochi Express".into()),
-            // In a watch application: this snapshot stays in the tray, off the watch face.
-            wear_ongoing_activity: false,
-            ..AndroidPresentation::new(PresentationStyle::Standard)
-        },
+        presentation,
     ));
     live.update_layout(LayoutUpdateInput::new(id, snapshot))
         .await?;
@@ -325,10 +319,9 @@ async fn android_options(live: &LiveActivity, mut start: LayoutStartInput) -> Re
 }
 
 fn segment(length: u32, color: Option<u32>) -> ProgressSegment {
-    ProgressSegment {
-        color,
-        ..ProgressSegment::new(length)
-    }
+    let mut segment = ProgressSegment::new(length);
+    segment.color = color;
+    segment
 }
 
 /// An image: write the PNG first, then show it with an image node whose source is `{ "file": name }`.

@@ -32,6 +32,8 @@ jobs:
       - run: cargo llvm-cov --locked --workspace --all-features --summary-only --fail-under-lines 80
       - run: bash tools/check-requirements.sh
       - run: bash tests/release/run.sh
+      # Pull requests from forks get no secret and no release; the hooks and the contributor files exist.
+      - run: bash tests/ci/run.sh
       # The JNI path of the Android backend compiles only for Android.
       - run: rustup target add aarch64-linux-android
       # REQ-A-030: the backend built from raw JNI pointers exists on Android only, and builds here.

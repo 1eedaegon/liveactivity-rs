@@ -863,11 +863,13 @@ cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo llvm-cov --workspace --all-features --fail-under-lines 80
 bash tools/check-requirements.sh
 bash tests/release/run.sh
+bash tests/ci/run.sh
 ```
 
 Requirements and their test evidence are in
 [docs/requirements.md](docs/requirements.md), the structure in
-[docs/design.md](docs/design.md).
+[docs/design.md](docs/design.md). [CONTRIBUTING.md](CONTRIBUTING.md) says how a
+change is made, and the dev shell turns on the git hooks that format a commit.
 
 ## Releases
 

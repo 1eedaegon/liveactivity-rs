@@ -28,6 +28,11 @@
         devShells.default = pkgs.mkShell {
           packages = with pkgs; [ cargo-llvm-cov rustToolchain ];
           shellHook = ''
+            # The repository's hooks format a commit and check a push, as CI does; a path set otherwise is kept.
+            if [ -d .githooks ] && [ -z "$(git config --local core.hooksPath 2>/dev/null)" ]; then
+              git config --local core.hooksPath .githooks
+            fi
+
             echo "liveactivity-rs dev shell: $(rustc --version)"
           '';
         };

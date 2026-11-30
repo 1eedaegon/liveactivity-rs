@@ -1,0 +1,11 @@
+#!/bin/sh
+# Refuses a push whose Rust code is not formatted, as CI would. Run `cargo fmt --all` and commit, then push again.
+set -eu
+
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+
+if ! cargo fmt --all -- --check >/dev/null 2>&1; then
+  echo "pre-push: the Rust code is not formatted: run cargo fmt --all and commit" >&2
+  exit 1
+fi

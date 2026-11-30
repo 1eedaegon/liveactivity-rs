@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a vulnerability
+    url: https://github.com/1eedaegon/liveactivity-rs/security/advisories/new
+    about: A security issue is reported privately, not in an issue.

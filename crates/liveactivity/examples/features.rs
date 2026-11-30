@@ -129,7 +129,7 @@ async fn links_accessibility_and_motion(live: &LiveActivity) -> Result<()> {
                 .label("Delivery progress")
                 .value(Bound::key("percent")),
         ),
-        // Hidden on a locked device, when the person asked for that.
+        // Marked private, for the system to hide where it redacts.
         text(Bound::key("address")).sensitive(),
         // Shown while `arrived` is true, and how it comes and goes.
         text("At the door")

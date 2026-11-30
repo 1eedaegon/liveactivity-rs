@@ -934,8 +934,10 @@ Every node is an object with a `type`. Any node may also carry:
 - `transition`: how the node comes and goes when its `if` or `unless` shows or hides it: `opacity`,
   `slide`, `moveTop`, `moveBottom`, `moveLeading`, `moveTrailing`, `pushTop`, `pushBottom`,
   `pushLeading` or `pushTrailing`. Without it the system chooses. iOS runs these and no others;
-- `privacy`: `sensitive` marks what the node and its subtree show as private. iOS hides it on a
-  locked device and in the always-on display when the person has asked for that.
+- `privacy`: `sensitive` marks what the node and its subtree show as private, for the system to hide
+  where it redacts. On an iPhone 16 with iOS 27.2 it did not hide it on the locked Lock Screen with any
+  of the settings said to decide that (activitykit 0.9.4), so keep what no one else may see out of an
+  activity.
 
 `?` marks an optional member.
 

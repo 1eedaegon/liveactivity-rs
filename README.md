@@ -272,7 +272,8 @@ A notification is never full screen: Android leaves the StandBy node out.
 
 Members of the layout, which iOS draws: a URL that a tap opens the application
 with, what VoiceOver reads of a node, how a node comes and goes, and what a
-locked device hides.
+node marks as private. An iPhone 16 with iOS 27.2 still showed a private node on
+the locked Lock Screen: keep what no one else may see out of an activity.
 
 ```rust
 use liveactivity::activitykit::layout::{link, progress, text, vstack};
@@ -284,7 +285,7 @@ let layout = Layout::new(vstack([
             .label("Delivery progress")
             .value(Bound::key("percent")),
     ),
-    // Hidden on a locked device, when the person asked for that.
+    // Marked private, for the system to hide where it redacts.
     text(Bound::key("address")).sensitive(),
     // Shown while `arrived` is true, and how it comes and goes.
     text("At the door")

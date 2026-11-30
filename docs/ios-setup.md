@@ -302,8 +302,10 @@ activitykit 0.4 for them; the widget of 0.3 refuses a layout that has one.
   them.
 - **Motion.** A style's `contentTransition` and a node's `transition` choose among the transitions
   the system runs in a Live Activity. It runs no others, and animates at most two seconds.
-- **Privacy.** A node with `privacy: "sensitive"` is hidden on a locked device and in the always-on
-  display when the person has asked for that.
+- **Privacy.** A node with `privacy: "sensitive"` is marked private, for the system to hide where it
+  redacts. On an iPhone 16 with iOS 27.2 the locked Lock Screen showed it, with Lock Screen Widgets off
+  under Allow Access When Locked and with Face ID's unlocking off too (activitykit 0.9.4): keep what no
+  one else may see out of an activity.
 - **The Dynamic Island.** `island.expanded.priority`, `island.expanded.belowIfTooWide` and
   `island.margins` are the system's own options of the expanded regions and of each presentation.
 

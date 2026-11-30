@@ -4,6 +4,12 @@ Releases are prepared by `tools/release.sh` from the subjects of the commits sin
 
 ## Unreleased
 
+## 1.0.1 - 2026-11-30
+
+- chore: activitykit 1.0.1 (#56) (`accadf5`)
+- chore: liveupdate 1.0.0, whose structs are built with constructors and setters (#57) (`be2dfac`)
+- revert: back to 1.0.x, without liveupdate 1.0.0 and the yanked 2.0.0 (#58) (`a4d10ac`)
+
 ## 1.0.0 - 2026-11-30
 
 - chore: open the repository to contributions (#52) (`dd82da9`)

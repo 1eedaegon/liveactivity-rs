@@ -14,7 +14,7 @@ body:
     attributes:
       label: Versions
       description: liveactivity's version and the engine's, from Cargo.lock.
-      placeholder: liveactivity 2.0.0, activitykit 1.0.1, liveupdate 1.0.0
+      placeholder: liveactivity 1.0.0, activitykit 1.0.0, liveupdate 0.12.3
     validations:
       required: true
   - type: input

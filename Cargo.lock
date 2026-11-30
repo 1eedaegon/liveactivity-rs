@@ -882,7 +882,7 @@ checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
 
 [[package]]
 name = "liveactivity"
-version = "2.0.0"
+version = "1.0.0"
 dependencies = [
  "activitykit",
  "aws-lc-rs",
@@ -903,9 +903,9 @@ dependencies = [
 
 [[package]]
 name = "liveupdate"
-version = "1.0.0"
+version = "0.12.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ac315a031fb7b306e912cdb4b08b9d86fcc76e23a07f277d1e66eb5ff04abfd4"
+checksum = "ec681e5d61545720316640413d65f1ba2b8477942d104331181b3d4191900210"
 dependencies = [
  "jni",
  "ndk-context",

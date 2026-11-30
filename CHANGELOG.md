@@ -4,6 +4,10 @@ Releases are prepared by `tools/release.sh` from the subjects of the commits sin
 
 ## Unreleased
 
+## 0.16.3 - 2026-11-30
+
+- docs: activitykit 0.9.4, whose iPhone 16 showed a sensitive node on the locked Lock Screen (#51) (`16cec8a`)
+
 ## 0.16.2 - 2026-11-29
 
 - chore: the Android push docs say what serializes a push and a call, and what the push capability needs (#47) (`cde12d3`)

@@ -1,11 +1,19 @@
 #!/bin/sh
-# Refuses a push whose Rust code is not formatted, as CI would. Run `cargo fmt --all` and commit, then push again.
+# Refuses a push whose Rust code is not formatted, as CI would. It checks the commit that is pushed, not the
+# working tree, which may hold a fix that is not committed. Run `cargo fmt --all` and commit, then push again.
 set -eu
 
 root=$(git rev-parse --show-toplevel)
-cd "$root"
+tree=$(mktemp -d)
+trap 'rm -rf "$tree"' EXIT
 
-if ! cargo fmt --all -- --check >/dev/null 2>&1; then
-  echo "pre-push: the Rust code is not formatted: run cargo fmt --all and commit" >&2
-  exit 1
-fi
+# Git passes `<local ref> <local sha> <remote ref> <remote sha>` lines; a deletion pushes no commit.
+while read -r _ sha _ _; do
+  case $sha in *[!0]*) ;; *) continue ;; esac
+  rm -rf "$tree" && mkdir "$tree"
+  git -C "$root" archive "$sha" | tar -x -C "$tree"
+  if ! cargo fmt --manifest-path "$tree/Cargo.toml" --all -- --check >/dev/null 2>&1; then
+    echo "pre-push: the Rust code of $sha is not formatted: run cargo fmt --all and commit" >&2
+    exit 1
+  fi
+done

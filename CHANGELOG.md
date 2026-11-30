@@ -4,6 +4,13 @@ Releases are prepared by `tools/release.sh` from the subjects of the commits sin
 
 ## Unreleased
 
+## 1.0.0 - 2026-11-30
+
+- chore: open the repository to contributions (#52) (`dd82da9`)
+- ci: bump taiki-e/install-action from 2.90.3 to 2.90.11 in the actions group (#53) (`85b2c2e`)
+- ci: pre-push checks the format of the pushed commit, not of the working tree (#54) (`afb2dd2`)
+- chore: activitykit 1.0.0 and liveupdate 0.12.3, and what 1.0 promises (#55) (`6a97085`)
+
 ## 0.16.3 - 2026-11-30
 
 - docs: activitykit 0.9.4, whose iPhone 16 showed a sensitive node on the locked Lock Screen (#51) (`16cec8a`)

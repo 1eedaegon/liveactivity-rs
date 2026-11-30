@@ -19,14 +19,14 @@ A tap -> the AAR's receiver stores it -> sync_events() -> the event sink
 
 ## 1. Add the AAR
 
-Put `liveupdate-android-0.12.2.aar` from liveupdate's
+Put `liveupdate-android-0.12.3.aar` from liveupdate's
 [release](https://github.com/1eedaegon/liveupdate-rs/releases) into `app/libs/`. The AAR is written
 in Kotlin, and a file dependency brings no dependencies of its own, so add the Kotlin standard
 library too, and in a watch application the library of [its Ongoing Activity](#a-watch):
 
 ```kotlin
 dependencies {
-    implementation(files("libs/liveupdate-android-0.12.2.aar"))
+    implementation(files("libs/liveupdate-android-0.12.3.aar"))
     implementation("org.jetbrains.kotlin:kotlin-stdlib:2.2.10") // or newer
     implementation("androidx.wear:wear-ongoing:1.1.0") // a watch application only
 }
@@ -531,6 +531,9 @@ Or the other way: a phone's activity reaches a paired watch through a mirror (li
 notification then stays on the phone, and a second one, not ongoing, so that a watch's bridge takes it, carries the
 same content to the watch; the phone lists it too, quietly. A revision that alerts alerts through the mirror only.
 A person who removes the mirror stops it for that activity, and the activity's end or dismissal removes it.
+From liveupdate 0.12.3 the last content of an end is the activity's own alone, no longer local-only, so a watch
+whose bridge takes it shows one card; before, Galaxy Wearable sent a local-only last content to a Galaxy Watch4
+beside the mirror's, two items in one card.
 From liveupdate 0.12.2 the mirror's group has a summary of its own (tag `liveupdate-rs-watch-group:<id>`), so a
 revision that alerts vibrates the watch once; before, Android 16 grouped the lone mirror again about 3 s after
 the post and posted it a second time. Measured by liveupdate on a worn Galaxy Watch4: Galaxy Wearable holds back a

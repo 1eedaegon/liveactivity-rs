@@ -885,6 +885,12 @@ for CI on that commit, tags it and publishes the crate:
 | `test:`, `ci:`, `chore:`, `build:`, `style:` | none |
 | `!` or a `BREAKING CHANGE:` footer | major, only by running the "Auto release" workflow by hand with `major` checked |
 
+From 1.0 a change that breaks callers comes only in a new major version. That
+covers the Rust API, the JSON contract and its error codes, and the capabilities.
+The engines are re-exported (`liveactivity::activitykit`, `liveactivity::liveupdate`)
+and their types appear in the API, so a new major of an engine is a new major
+here. A rise of the minimum Rust version (1.90 now) is a minor release.
+
 ## License
 
 MIT or Apache-2.0, at your option.

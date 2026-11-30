@@ -13,7 +13,7 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/1eedaegon/liveactivity-rs"
 
 [workspace.dependencies]
-activitykit = "1.0.0"
+activitykit = "1.0.1"
 aws-lc-rs = "1.19.0"
 axum = "0.8.9"
 base64 = "0.23.1"

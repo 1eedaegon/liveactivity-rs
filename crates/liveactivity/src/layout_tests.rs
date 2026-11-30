@@ -224,8 +224,10 @@ fn req_c_006_what_a_request_says_beside_the_layout_is_checked() {
     let content = |title: &str, chip: &str| AndroidContent {
         title: title.into(),
         status: "Gate 4".into(),
-        presentation: AndroidPresentation::new(PresentationStyle::Standard)
-            .with_short_critical_text(chip),
+        presentation: AndroidPresentation {
+            short_critical_text: Some(chip.into()),
+            ..AndroidPresentation::new(PresentationStyle::Standard)
+        },
     };
 
     // A relevance is a number.
@@ -353,7 +355,10 @@ fn req_a_007_a_content_takes_the_extensions_of_a_presentation() {
     assert_eq!(sent.open_url.as_deref(), Some("myapp://rides/7"));
     assert_eq!(
         sent.public_version,
-        Some(PublicVersion::new("Ride", "On the way"))
+        Some(PublicVersion {
+            title: "Ride".into(),
+            status: "On the way".into(),
+        })
     );
     // A flag at its default may be written, as everywhere in a presentation.
     assert_eq!(with("alert", json!(false)), None);
@@ -441,7 +446,10 @@ fn req_a_011_a_public_version_is_an_option_of_a_private_start() {
     let options = input.android.as_ref().unwrap();
     assert_eq!(
         options.public_version,
-        Some(PublicVersion::new("Ride", "On the way"))
+        Some(PublicVersion {
+            title: "Ride".into(),
+            status: "On the way".into(),
+        })
     );
     assert!(
         serde_json::to_value(input.wire())

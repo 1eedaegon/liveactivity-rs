@@ -119,10 +119,13 @@ fn a_hidden_progress_or_timer_keeps_the_template() {
     );
     assert_eq!(
         presentation(&projection).style,
-        liveupdate::PresentationStyle::Timer(liveupdate::TimerStyle::new(
-            liveupdate::Timer::new(1_000, 61_000),
-            false,
-        ))
+        liveupdate::PresentationStyle::Timer(liveupdate::TimerStyle {
+            timer: liveupdate::Timer {
+                started_at: 1_000,
+                ends_at: 61_000
+            },
+            counts_down: false,
+        })
     );
     // An end that is not after the start ends a millisecond after it.
     let projection = projected(
@@ -130,7 +133,7 @@ fn a_hidden_progress_or_timer_keeps_the_template() {
         json!({ "awake": false, "from": 5_000.0, "to": 5_000.0 }),
     );
     assert!(matches!(&presentation(&projection).style,
-        liveupdate::PresentationStyle::Timer(style) if style.timer == liveupdate::Timer::new(5_000, 5_001)));
+        liveupdate::PresentationStyle::Timer(style) if style.timer == liveupdate::Timer { started_at: 5_000, ends_at: 5_001 }));
 }
 #[test]
 fn shown_texts_give_the_title_and_the_status_in_document_order() {
@@ -147,7 +150,10 @@ fn shown_texts_give_the_title_and_the_status_in_document_order() {
     assert_eq!(projection.snapshot.status, "On the way");
     assert_eq!(
         presentation(&projection).style,
-        liveupdate::PresentationStyle::BigText(liveupdate::BigTextStyle::new("On the way"))
+        liveupdate::PresentationStyle::BigText(liveupdate::BigTextStyle {
+            text: "On the way".into(),
+            summary: None
+        })
     );
 }
 #[test]
@@ -315,11 +321,10 @@ fn the_now_bar_gets_the_title_and_the_status_when_configured() {
     let projection = projected_with(&tree, json!({}), &environment);
     assert_eq!(
         presentation(&projection).samsung_now_bar,
-        Some(
-            liveupdate::SamsungNowBar::default()
-                .with_primary("Snack")
-                .with_secondary("On the way")
-        )
+        Some(liveupdate::SamsungNowBar {
+            primary: Some("Snack".into()),
+            secondary: Some("On the way".into())
+        })
     );
     // Without a second text the chip is the secondary line, and without a chip there is none.
     let tree = layout(
@@ -625,10 +630,13 @@ fn req_a_009_a_timer_beside_a_progress_is_the_header_clock() {
     ));
     assert_eq!(
         shown.chronometer,
-        Some(liveupdate::TimerStyle::new(
-            liveupdate::Timer::new(1000, 5000),
-            false
-        ))
+        Some(liveupdate::TimerStyle {
+            timer: liveupdate::Timer {
+                started_at: 1000,
+                ends_at: 5000,
+            },
+            counts_down: false,
+        })
     );
     assert!(projection.degraded.is_empty());
 

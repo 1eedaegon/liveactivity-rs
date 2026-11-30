@@ -208,27 +208,21 @@ impl<D: Driver + 'static> LiveUpdateBackend<D> {
                 .events
                 .into_iter()
                 .filter_map(|event| match event.kind {
-                    EventKind::Action { action_id, .. } => {
-                        Some(Event::Action(crate::ActionEvent {
-                            tap: layouts::stored_tap(event.sequence, event.occurred_at),
-                            ..crate::ActionEvent::new(action_id, event.activity_id)
-                        }))
-                    }
-                    EventKind::Handled { action_id, .. } => {
-                        Some(Event::Handled(crate::HandledEvent {
-                            activity_id: event.activity_id,
-                            activity_key: None,
-                            action_id,
-                            tap: layouts::stored_tap(event.sequence, event.occurred_at),
-                        }))
-                    }
-                    EventKind::Opened { action_id, .. } => {
-                        Some(Event::Opened(crate::OpenedEvent {
-                            activity_id: event.activity_id,
-                            activity_key: None,
-                            action_id,
-                        }))
-                    }
+                    EventKind::Action { action_id } => Some(Event::Action(crate::ActionEvent {
+                        tap: layouts::stored_tap(event.sequence, event.occurred_at),
+                        ..crate::ActionEvent::new(action_id, event.activity_id)
+                    })),
+                    EventKind::Handled { action_id } => Some(Event::Handled(crate::HandledEvent {
+                        activity_id: event.activity_id,
+                        activity_key: None,
+                        action_id,
+                        tap: layouts::stored_tap(event.sequence, event.occurred_at),
+                    })),
+                    EventKind::Opened { action_id } => Some(Event::Opened(crate::OpenedEvent {
+                        activity_id: event.activity_id,
+                        activity_key: None,
+                        action_id,
+                    })),
                     // A dismissal is reported with the other states: its stored event is the prompt to ask.
                     EventKind::Dismissed => None,
                     EventKind::Pushed {
@@ -236,7 +230,6 @@ impl<D: Driver + 'static> LiveUpdateBackend<D> {
                         activity_key,
                         revision,
                         code,
-                        ..
                     } => Some(convert::pushed(
                         event.activity_id,
                         &command,

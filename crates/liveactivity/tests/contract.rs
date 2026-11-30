@@ -541,10 +541,18 @@ fn a_running_metric_of_a_content_is_written_as_androids_side_reads_it() {
         AndroidContent, AndroidPresentation, LayoutSnapshot, LayoutUpdateInput, Metric,
         MetricStyle, MetricValue, PresentationStyle,
     };
-    let style = PresentationStyle::Metric(MetricStyle::new(vec![
-        Metric::new("Lap", MetricValue::stopwatch(1_000)),
-        Metric::new("Left", MetricValue::countdown(9_000)),
-    ]));
+    let metric = |label: &str, value: MetricValue| Metric {
+        label: label.into(),
+        value,
+        semantic_style: None,
+    };
+    let style = PresentationStyle::Metric(MetricStyle {
+        metrics: vec![
+            metric("Lap", MetricValue::Stopwatch { started_at: 1_000 }),
+            metric("Left", MetricValue::Countdown { ends_at: 9_000 }),
+        ],
+        critical_metric: None,
+    });
     let mut snapshot = LayoutSnapshot::new(1, Default::default());
     snapshot.android = Some(AndroidContent {
         title: "Run".into(),

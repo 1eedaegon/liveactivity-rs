@@ -630,11 +630,15 @@ impl AndroidContent {
 
     /// The content as liveupdate takes it, at the snapshot's revision and stale date.
     pub(crate) fn snapshot(&self, revision: u64, stale_at: Option<u64>) -> liveupdate::Snapshot {
-        let mut snapshot =
-            liveupdate::Snapshot::new(revision, self.title.clone(), self.status.clone())
-                .with_presentation(self.presentation.clone());
-        snapshot.stale_at = stale_at;
-        snapshot
+        liveupdate::Snapshot {
+            revision,
+            title: self.title.clone(),
+            status: self.status.clone(),
+            progress: None,
+            timer: None,
+            stale_at,
+            presentation: Some(self.presentation.clone()),
+        }
     }
 }
 
@@ -721,8 +725,10 @@ impl LayoutStartInput {
         let Some(public_version) = &android.public_version else {
             return true;
         };
-        let bounded = AndroidPresentation::new(PresentationStyle::Standard)
-            .with_public_version(public_version.clone());
+        let bounded = AndroidPresentation {
+            public_version: Some(public_version.clone()),
+            ..AndroidPresentation::new(PresentationStyle::Standard)
+        };
         android.visibility == AndroidVisibility::Private && bounded.validate().is_ok()
     }
 }
@@ -735,10 +741,14 @@ impl LayoutStartInput {
             return true;
         };
         android.targets.iter().all(|(action_id, target)| {
-            let action =
-                NotificationAction::new(action_id.clone(), "Action").with_target(target.clone());
-            let bounded =
-                AndroidPresentation::new(PresentationStyle::Standard).with_actions(vec![action]);
+            let action = NotificationAction {
+                target: Some(target.clone()),
+                ..NotificationAction::new(action_id.clone(), "Action")
+            };
+            let bounded = AndroidPresentation {
+                actions: vec![action],
+                ..AndroidPresentation::new(PresentationStyle::Standard)
+            };
             controls(&self.layout.lock_screen, action_id) && bounded.validate().is_ok()
         })
     }

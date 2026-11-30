@@ -225,16 +225,16 @@ impl<D: liveupdate::Driver, S: Store> Layouts<D, S> {
                 .snapshot
                 .template()
                 .map_err(android_liveupdate::error)?;
-            let request = liveupdate::StartRequest {
-                activity_key: input.activity_key.clone(),
-                schema_version: 2,
-                template,
-                fallback: android_liveupdate::fallback(input.fallback),
-                visibility: visibility(&input),
-                snapshot: projection.snapshot,
-                placement: placement(&input),
-                start_at: begins.map(|scheduled| scheduled.at),
-            };
+            let mut request = liveupdate::StartRequest::new(
+                input.activity_key.clone(),
+                android_liveupdate::fallback(input.fallback),
+                visibility(&input),
+                projection.snapshot,
+            )
+            .with_schema_version(2)
+            .with_template(template)
+            .with_placement(placement(&input));
+            request.start_at = begins.map(|scheduled| scheduled.at);
             let entry = Entry {
                 origin: input.clone(),
                 snapshot: input.snapshot.clone(),
@@ -368,7 +368,7 @@ impl<D: liveupdate::Driver, S: Store> Layouts<D, S> {
                     let entry = entries.get(&event.activity_id);
                     let activity_key = entry.map(|entry| entry.origin.activity_key.clone());
                     match event.kind {
-                        liveupdate::EventKind::Action { action_id } => {
+                        liveupdate::EventKind::Action { action_id, .. } => {
                             if entry.is_some_and(|entry| !declares(entry, &action_id)) {
                                 return None;
                             }
@@ -382,7 +382,7 @@ impl<D: liveupdate::Driver, S: Store> Layouts<D, S> {
                         }
                         // An opening is the host's report of an intent that liveupdate made and checked: its
                         // action is passed on as it is, declared by the activity's present content or not.
-                        liveupdate::EventKind::Opened { action_id } => {
+                        liveupdate::EventKind::Opened { action_id, .. } => {
                             Some(Event::Opened(OpenedEvent {
                                 activity_id: event.activity_id,
                                 activity_key,
@@ -390,7 +390,7 @@ impl<D: liveupdate::Driver, S: Store> Layouts<D, S> {
                             }))
                         }
                         // A tap that the application's own component took: reported, and no tap to act on.
-                        liveupdate::EventKind::Handled { action_id } => {
+                        liveupdate::EventKind::Handled { action_id, .. } => {
                             Some(Event::Handled(HandledEvent {
                                 activity_id: event.activity_id,
                                 activity_key,
@@ -407,6 +407,7 @@ impl<D: liveupdate::Driver, S: Store> Layouts<D, S> {
                             activity_key,
                             revision,
                             code,
+                            ..
                         } => Some(android_liveupdate::pushed(
                             event.activity_id,
                             &command,
@@ -757,22 +758,18 @@ fn marked(
     carried: bool,
     watch: Watch,
 ) -> liveupdate::Snapshot {
-    liveupdate::Snapshot {
-        presentation: snapshot
-            .presentation
-            .map(|presentation| liveupdate::AndroidPresentation {
-                alert: alerts,
-                public_version: presentation.public_version.or(public_version),
-                // Carried where neither the start nor the content of the snapshot turns it off.
-                wear_ongoing_activity: carried && presentation.wear_ongoing_activity,
-                // Kept off a paired watch, or mirrored there, where the start or the content of the snapshot says
-                // so. A snapshot that asks for both is liveupdate's to refuse.
-                local_only: watch.local || presentation.local_only,
-                watch_mirror: watch.mirrored || presentation.watch_mirror,
-                ..presentation
-            }),
-        ..snapshot
+    let mut snapshot = snapshot;
+    if let Some(presentation) = snapshot.presentation.as_mut() {
+        presentation.alert = alerts;
+        presentation.public_version = presentation.public_version.take().or(public_version);
+        // Carried where neither the start nor the content of the snapshot turns it off.
+        presentation.wear_ongoing_activity = carried && presentation.wear_ongoing_activity;
+        // Kept off a paired watch, or mirrored there, where the start or the content of the snapshot says so. A
+        // snapshot that asks for both is liveupdate's to refuse.
+        presentation.local_only = watch.local || presentation.local_only;
+        presentation.watch_mirror = watch.mirrored || presentation.watch_mirror;
     }
+    snapshot
 }
 
 /// Whether `sent`, what a layout snapshot projected to, has URLs that it can be sent without. Only the device
@@ -893,26 +890,19 @@ fn targeted(snapshot: liveupdate::Snapshot, input: &LayoutStartInput) -> liveupd
     else {
         return snapshot;
     };
-    liveupdate::Snapshot {
-        presentation: snapshot
-            .presentation
-            .map(|presentation| liveupdate::AndroidPresentation {
-                actions: presentation
-                    .actions
-                    .into_iter()
-                    .map(|action| liveupdate::NotificationAction {
-                        target: action
-                            .open_url
-                            .is_none()
-                            .then(|| targets.get(&action.id).cloned())
-                            .flatten(),
-                        ..action
-                    })
-                    .collect(),
-                ..presentation
-            }),
-        ..snapshot
+    let mut snapshot = snapshot;
+    for action in snapshot
+        .presentation
+        .iter_mut()
+        .flat_map(|presentation| presentation.actions.iter_mut())
+    {
+        action.target = action
+            .open_url
+            .is_none()
+            .then(|| targets.get(&action.id).cloned())
+            .flatten();
     }
+    snapshot
 }
 
 /// Whether two starts are the same request. When and how the activity begins is no part of it, as on iOS: the
@@ -945,16 +935,16 @@ fn waiting<D: liveupdate::Driver>(
     record: &liveupdate::ActivityRecord,
     entry: &Entry,
 ) -> Result<LayoutActivityRecord> {
-    let kept = liveupdate::StartRequest {
-        activity_key: record.activity_key.clone(),
-        schema_version: 2,
-        template: record.template,
-        fallback: android_liveupdate::fallback(entry.origin.fallback),
-        visibility: visibility(&entry.origin),
-        snapshot: record.snapshot.clone(),
-        placement: placement(&entry.origin),
-        start_at: record.start_at,
-    };
+    let mut kept = liveupdate::StartRequest::new(
+        record.activity_key.clone(),
+        android_liveupdate::fallback(entry.origin.fallback),
+        visibility(&entry.origin),
+        record.snapshot.clone(),
+    )
+    .with_schema_version(2)
+    .with_template(record.template)
+    .with_placement(placement(&entry.origin));
+    kept.start_at = record.start_at;
     let record = updates.start(kept).map_err(android_liveupdate::error)?;
     Ok(layout_record(&record, entry))
 }

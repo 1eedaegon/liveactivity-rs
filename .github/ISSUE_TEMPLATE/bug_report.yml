@@ -1,0 +1,39 @@
+name: Bug report
+description: Something that liveactivity does wrong on iOS, on Android or on a server.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: liveactivity's version and the engine's, from Cargo.lock.
+      placeholder: liveactivity 0.16.3, activitykit 0.9.4, liveupdate 0.12.2
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device
+      description: The model and system version, or the simulator or emulator. A watch too, if one is involved. "Server" for a push sent with the feature `server`.
+      placeholder: iPhone 16, iOS 27.2 / Galaxy S23, Android 16, One UI 8.0
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: The smallest request or code that shows it.
+      render: rust
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: The error code and message, and the device's log lines around it.
+      render: text

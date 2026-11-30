@@ -1,0 +1,13 @@
+#!/bin/sh
+# Formats the Rust code of a commit before it is made. Files that were staged are staged again as formatted.
+# `nix develop` sets `core.hooksPath` to this folder; elsewhere run `git config core.hooksPath .githooks` once.
+set -eu
+
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+
+staged=$(git diff --cached --name-only --diff-filter=ACMR -- '*.rs')
+[ -n "$staged" ] || exit 0
+
+cargo fmt --all
+printf '%s\n' "$staged" | git add --pathspec-from-file=-

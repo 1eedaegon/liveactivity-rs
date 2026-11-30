@@ -1,0 +1,21 @@
+name: Feature request
+description: Something an application needs from a Live Activity that liveactivity does not offer.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What the application needs
+      description: What it should show or do, and on which platforms.
+    validations:
+      required: true
+  - type: textarea
+    id: platform
+    attributes:
+      label: What the platform offers
+      description: The ActivityKit or Android API, or the engine's interface, that would carry it, with a link if there is one.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What you do today
+      description: The workaround, if any.

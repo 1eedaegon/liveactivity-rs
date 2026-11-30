@@ -4,3 +4,11 @@
 /.DS_Store
 /coverage/
 /lcov.info
+
+# Credentials that tools leave beside a checkout: an APNs key, an FCM service account, Firebase configs.
+*.p8
+*.pem
+*.key
+service-account*.json
+google-services.json
+GoogleService-Info.plist

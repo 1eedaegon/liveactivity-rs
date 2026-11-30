@@ -1,0 +1,26 @@
+# Weekly updates of the dependencies, grouped by ecosystem. A `chore(deps)` or `ci` subject releases nothing by
+# itself. The engines activitykit and liveupdate are taken by hand, with their docs and interfaces.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: activitykit
+      - dependency-name: liveupdate
+    groups:
+      cargo:
+        patterns: ["*"]
+    commit-message:
+      prefix: chore
+      include: scope
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci

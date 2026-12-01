@@ -4,6 +4,10 @@ Releases are prepared by `tools/release.sh` from the subjects of the commits sin
 
 ## Unreleased
 
+## 1.1.0 - 2026-12-01
+
+- feat: an activity by its key, a value that keeps the id and counts the revisions (#59) (`0716888`)
+
 ## 1.0.1 - 2026-11-30
 
 - chore: activitykit 1.0.1 (#56) (`accadf5`)

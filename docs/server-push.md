@@ -42,6 +42,11 @@ activity's key. `push::Target` is that JSON, read with serde on the server.
 | a channel the server made at APNs, given to the start as `LayoutPush::Channel` | `{"type":"apnsChannel","channel":"…"}` | the updates and ends of every activity on it (iOS 18) |
 | the FCM registration token, `FirebaseMessaging.getToken()`, one for the installation | `{"type":"fcm","token":"…"}` | starts, updates and ends of every activity of the application, named by its key (Android) |
 
+iOS asks for nothing first: Live Activities are on for an application until the person turns them off in Settings,
+and neither they nor their pushes need the notification permission. For an activity that a push started, its
+`Event::PushToken` may come only once the person has allowed the application's activities on the Lock Screen
+(activitykit 1.0.2).
+
 ```json
 POST /v1/push-targets
 { "activityKey": "delivery:7", "target": { "type": "apnsActivity", "token": "0a1b…" } }

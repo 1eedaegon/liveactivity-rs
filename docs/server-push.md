@@ -132,6 +132,13 @@ is the message's `name`.
 | `Unavailable { status, reason }` | `UNAVAILABLE`, `INTERNAL`, 5xx, or no answer | send again later |
 | `Rejected { status, reason }` | anything else, such as `INVALID_ARGUMENT`; or the grant refused, with OAuth's `error` | log it |
 
+Seen with FCM itself on 2026-12-02: an Android 16 emulator (API 36, Google APIs image), an application built on
+this crate 1.1.0 with the feature `android-push` and liveupdate 0.12.3, and a Firebase project. Sent with this
+sender to the installation's token while the application ran, a start showed the activity, an update changed its
+text and an immediate end removed it. With the application's process gone (`am kill`), a start began the process
+and showed the activity. Not seen: an update or an end that reaches a process that is gone, a phone, and a token
+that changes.
+
 ## 5. Without the sender
 
 `message.request(&target, &application)` answers the request alone: `POST` to `request.path` on

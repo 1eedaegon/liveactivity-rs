@@ -102,6 +102,7 @@ cargo run -p liveactivity --example features --features testkit
 | [Connect](#connect) | `LiveActivity::builder()` | ✓ | ✓ |
 | [Progress and timer](#progress-and-timer-activities) | `start`, `update`, `end`, `list` | ✓ | ✓ |
 | [Layouts](#layout-activities) | `start_layout`, `update_layout`, `end_layout`, `list_layout` | ✓ | ✓ projected onto a notification |
+| [An activity by its key](#an-activity-by-its-key) | `activity`, `layout_activity` | ✓ | ✓ |
 | [Buttons and taps](#buttons-and-taps) | a `button` node, `Event::Action` | ✓ from iOS 17.2; the label alone before | ✓ up to three |
 | [Toggles](#toggles-and-staleness) | a `toggle` node, `ActionEvent.on` | ✓ a switch, from iOS 17.2 | ✓ an action, with a check mark while on |
 | [Staleness](#toggles-and-staleness) | `when_stale()` and `unless_stale()` on a node | ✓ drawn by the system when the time has passed | drawn as while fresh, reported as `layout.ifStale`; the sink is told `stale` |
@@ -170,6 +171,33 @@ and the enums may grow: build on the constructors and match with a `_` arm, and
 the code compiles against the next version. So do activitykit's layout types:
 `Layout::new(lock_screen)` with `.island(..)`, `.background(..)`, `.url(..)` and
 `.small(..)`, `Island::new()`, `Style::new()`, `Color::adaptive(light, dark)`.
+
+### An activity by its key
+
+A value that keeps the `id` and counts the revisions, so the caller names
+neither. `live.layout_activity(key)` is the same for a layout.
+
+```rust
+let parcel = live.activity("delivery:9");
+parcel
+    .start(|key| StartInput::progress(key, "Parcel", "On the way", 0.2))
+    .await?;
+// The function gets the id and the next revision, and answers the whole input of the update.
+parcel
+    .update(|id, revision| UpdateInput::progress(id, revision, "Parcel", "Delivered", 1.0))
+    .await?;
+// After the application started again, a new value goes on with the activity that runs under the key.
+if let Some(running) = live.activity("delivery:9").current().await? {
+    println!("revision {}", running.snapshot.revision);
+}
+parcel.end().await?;
+```
+
+What it keeps is a copy of the backend's list. A value whose id or revision
+fell behind, after a push or beside another value of the key, reads the list
+and sends its input once more. `end_with` takes the end's own input, as
+`update` takes the update's, from the id and the next revision. Clones share
+one activity, and their calls run one at a time.
 
 ### Layout activities
 

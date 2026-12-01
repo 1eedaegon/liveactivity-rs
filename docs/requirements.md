@@ -223,6 +223,58 @@ Evidence: `api::req_c_012_every_public_enum_may_gain_a_variant`,
 `api::req_c_012_the_reexported_vocabulary_is_built_on_its_constructors` and
 `api::req_c_012_a_layout_is_built_on_activitykits_constructors`.
 
+
+## REQ-C-013 An activity by its key
+
+`LiveActivity::activity(key)` gives an `Activity`, for the progress and timer templates, and
+`LiveActivity::layout_activity(key)` a `LayoutActivity`, for layouts: a value of one `activityKey` that keeps the
+`id` and the revision of the activity that runs under it, so that a caller names neither. It is `Clone`, `Send`
+and `Sync`, and its clones share what it keeps.
+
+- `start` takes a function from the key to the start's input, and keeps the id and the revision of the record
+  that comes back. An input of another key is `INVALID_INPUT` and reaches no backend. The rule of the key is the
+  contract's: the same request again answers the running activity, and another is `CONFLICT`.
+- `update` takes a function from the id and the next revision, one above the kept one, to the update's input, and
+  keeps the revision of the record.
+- `end` ends the activity at once. `end_with` takes a function from the id and the next revision to the end's
+  input: a layout's end may carry a final content, which takes the revision. After an end the value keeps
+  nothing, whatever its policy, and a start under the key begins a new activity.
+- An update or an end whose input names another id or revision than the function was given is `INVALID_INPUT`
+  and reaches no backend.
+- `current` answers the record of the activity that runs under the key, or none.
+- The calls of a value and of its clones run one at a time: a call waits for the one that runs, in a gate of
+  the crate's own that needs no executor and no dependency (REQ-N-001), and a call that was dropped while it
+  waited holds nobody up. Two values made for one key share nothing: each follows the backend (REQ-C-014).
+
+Evidence: `keyed::req_c_013_a_value_keeps_the_id_and_counts_the_revisions`,
+`keyed::req_c_013_the_start_is_the_contracts`, `keyed::req_c_013_a_layout_by_its_key`,
+`keyed::req_c_013_clones_share_and_calls_run_one_at_a_time` and, in the crate,
+`keyed::tests::req_c_013_a_call_that_was_dropped_while_it_waited_holds_nobody_up`.
+
+## REQ-C-014 What a value keeps follows the backend
+
+The backend's list says which activity runs under a key: one whose state is neither `ended` nor `dismissed`. A
+value reads it in four cases.
+
+- **`current`.** It answers what the list has now, and the value keeps that.
+- **It keeps nothing.** An update and an end of a new value, as after the application started again, go on with
+  the running activity at its revision. Where none runs, an update and an end are `NOT_FOUND` and reach no
+  backend command but the list.
+- **It ends.** An end ends the activity that runs under the key now. Ending an ended activity again is no error
+  that would tell a kept id that is behind, so every end reads the list first.
+- **The backend answers `NOT_FOUND`, `STALE_REVISION` or `CONFLICT` to what was built from the kept id and
+  revision.** Where the list has another id or revision than was kept (a push or another caller moved the
+  revision, or the activity ended and the key began a new one), the same input goes once more with the list's id
+  and its next revision: the function is not called again. Where the list has no running activity, the value
+  keeps nothing and answers the error, so the next start begins anew. Where the list agrees with what was kept,
+  or cannot be read, the value answers the backend's error.
+
+Evidence: `keyed::req_c_014_a_new_value_goes_on_with_the_running_activity`,
+`keyed::req_c_014_a_revision_that_moved_is_read_again`,
+`keyed::req_c_014_an_activity_that_ended_elsewhere`,
+`keyed::req_c_014_an_activity_that_the_person_removed` and
+`keyed::req_c_014_a_list_that_cannot_be_read_leaves_the_backends_answer`.
+
 ## REQ-I-001 Relevance
 
 The relevance of a snapshot reaches ActivityKit with a start, an update and an end, and the record reports it.

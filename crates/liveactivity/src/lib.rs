@@ -62,6 +62,8 @@ mod event;
 mod image;
 #[cfg(feature = "app")]
 pub mod ios;
+#[cfg(feature = "app")]
+mod keyed;
 mod layout;
 mod models;
 #[cfg(feature = "app")]
@@ -92,6 +94,8 @@ pub use event::{
 pub use image::{
     ImageInput, MAX_IMAGE_BYTES, MAX_IMAGE_HEIGHT, MAX_IMAGE_WIDTH, check_image, write as write_png,
 };
+#[cfg(feature = "app")]
+pub use keyed::{Activity, LayoutActivity};
 pub use layout::*;
 pub use models::*;
 #[cfg(feature = "app")]

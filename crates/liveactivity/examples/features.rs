@@ -93,6 +93,24 @@ async fn progress_and_timer(live: &LiveActivity) -> Result<()> {
     Ok(())
 }
 
+/// An activity by its key: a value that keeps the id and counts the revisions.
+async fn by_key(live: &LiveActivity) -> Result<()> {
+    let parcel = live.activity("delivery:9");
+    parcel
+        .start(|key| StartInput::progress(key, "Parcel", "On the way", 0.2))
+        .await?;
+    // The function gets the id and the next revision, and answers the whole input of the update.
+    parcel
+        .update(|id, revision| UpdateInput::progress(id, revision, "Parcel", "Delivered", 1.0))
+        .await?;
+    // After the application started again, a new value goes on with the activity that runs under the key.
+    if let Some(running) = live.activity("delivery:9").current().await? {
+        println!("revision {}", running.snapshot.revision);
+    }
+    parcel.end().await?;
+    Ok(())
+}
+
 /// A layout of the application's own: a tree of nodes, fixed at start, and values that updates replace.
 async fn layout(live: &LiveActivity) -> Result<String> {
     let layout = Layout::new(vstack([
@@ -419,6 +437,7 @@ fn main() -> Result<()> {
             "progress and timer: {}",
             code(progress_and_timer(&live).await)
         );
+        println!("by key: {}", code(by_key(&live).await));
         let order = live
             .start(StartInput::progress(
                 "order:43",

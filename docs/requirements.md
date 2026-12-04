@@ -275,6 +275,46 @@ Evidence: `keyed::req_c_014_a_new_value_goes_on_with_the_running_activity`,
 `keyed::req_c_014_an_activity_that_the_person_removed` and
 `keyed::req_c_014_a_list_that_cannot_be_read_leaves_the_backends_answer`.
 
+## REQ-C-015 The layout of a running activity
+
+`replace_layout` replaces the layout and the styles that a layout activity shows, with the values of the new
+layout: `LiveActivity::replace_layout(LayoutReplaceInput)` answers the `LayoutActivityRecord`. The input is an
+update's `id`, `snapshot` and optional `alert` with a `layout` and optional `styles`, under those names as JSON, and
+`LayoutReplaceInput::new(id, layout, snapshot)` builds it. `parse_request("replace_layout", json)` and
+`validate_request` read it strictly, as the other layout requests.
+
+- **Checked before the backend.** The id, the snapshot and the alert as an update's, and the layout, the styles and
+  the values together as the content of a start: the rules of the layout and of the styles, each reference to a
+  value, and the weight of the three, over which the request is `PAYLOAD_TOO_LARGE`. The values need not have the
+  keys or the types of the content before.
+- **`update_layout` takes no layout.** A request with one is `INVALID_INPUT`, as before.
+- **The lifecycle is an update's.** A higher revision replaces the layout, the styles and the values. A lower one is
+  `STALE_REVISION`. The same revision with the same layout, styles and values answers the record, and with other
+  content is `CONFLICT`. An unknown or ended id is `NOT_FOUND`, and so is the id of a template activity.
+- **What the activity shows.** After a replace, an update and the last content of an end keep the keys and the
+  types of the replace's values and are checked against its layout and styles.
+- **The start stays the activity's own.** The same start again answers the running activity whatever it shows, and
+  the key, the fallback and the options of the start do not change.
+- **A backend without the command** answers `UNSUPPORTED_FEATURE`, which is the default of
+  `LiveActivityBackend::replace_layout`. The capabilities gain no member.
+
+Evidence: `contract::req_c_015_replace_layout_is_a_command_of_the_contract`,
+`contract::req_c_015_a_replace_is_checked_as_the_content_of_a_start` and
+`exchange::req_c_015_a_backend_without_the_command_answers_unsupported_feature`; the lifecycle on a backend is
+REQ-A-041's.
+
+## REQ-C-016 A layout's value replaces
+
+`LayoutActivity::replace` takes a function from the id and the next revision to a `LayoutReplaceInput`, as `update`
+takes one to an update's input, and keeps the revision of the record. It runs in the value's turn. An input that
+names another id or revision than the function was given is `INVALID_INPUT` and reaches no backend. Where the
+backend answers `NOT_FOUND`, `STALE_REVISION` or `CONFLICT`, the value reads the list and sends the same input once
+more with the list's id and its next revision (REQ-C-014). The value keeps no layout: an application calls `update`
+with values and `replace` with a layout and its values.
+
+Evidence: `keyed::req_c_016_a_layouts_value_replaces` and
+`keyed::req_c_016_a_replace_that_fell_behind_is_sent_once_more`.
+
 ## REQ-I-001 Relevance
 
 The relevance of a snapshot reaches ActivityKit with a start, an update and an end, and the record reports it.
@@ -978,6 +1018,24 @@ not pushed by liveupdate's payload, which neither projects its layout nor keeps 
 Evidence: `engine_fixtures::req_a_035_the_setup_names_the_aars_push_entry` and
 `exchange::req_a_035_the_capabilities_say_whether_the_aar_takes_a_push`.
 
+## REQ-A-041 A replaced layout on Android
+
+The Android backend's store keeps the layout and the styles that an activity shows beside the start's request, also
+across a start of the process. A replace projects the new layout with its values by the device's projection, and
+every later update projects that layout; the record names the `degradedFeatures` of the layout it shows, and a
+toggle's tap asks for the other state than the layout shown has. The rules of REQ-C-015 hold.
+
+- **Another style.** A replace whose projection takes another notification style than the activity shows needs a
+  device that changes styles (`android_presentation.style_change`). Elsewhere it is `UNSUPPORTED_FEATURE`, and
+  the activity and the store stay as they were.
+- **A tap on what was replaced.** A tap on a button or a toggle of a layout that was replaced still comes as an
+  event, as a tap on an Android content that was replaced does: the store keeps the last 32 such action ids.
+
+Evidence: `exchange::req_a_041_a_replace_projects_the_new_layout_and_updates_keep_it`,
+`exchange::req_a_041_a_replace_keeps_the_rules_of_a_revision`,
+`exchange::req_a_041_another_style_needs_a_device_that_changes_styles` and
+`exchange::req_a_041_a_tap_on_a_replaced_control_still_comes`.
+
 ## REQ-A-036 A message to an Android target
 
 `Message::request(&Target::Fcm { token }, &application)` is FCM HTTP v1's request: `POST
@@ -1110,6 +1168,19 @@ as `BadTarget`, `QUOTA_EXCEEDED` as `TooManyRequests`, `UNAVAILABLE` and `INTERN
 `UNSUPPORTED_FEATURE`.
 
 Evidence: `push_send::req_p_009_a_sender_for_fcm` and `push_send::req_p_009_each_answer_of_fcm`.
+
+## REQ-P-010 A replace by push, to an Android target
+
+`Message::replace(key, layout, snapshot)`, with `.styles(..)` and what an update's message takes, replaces the
+layout of the activity of a key. It is checked as `replace_layout` is; styles on another message are
+`INVALID_INPUT`. Its request to an FCM target carries the layer's member with the layout, within FCM's 4096 bytes.
+On the device the layer runs `replace_layout` on the live activity of the key and answers the outcome of an
+update, which is what the AAR's event store takes: the application learns of it as of a pushed update
+(REQ-A-038, REQ-A-039). An application built before the command reads no message of its version in the member and
+does nothing.
+
+Evidence: `push::req_p_010_a_replace_to_an_fcm_target` and
+`exchange::req_p_010_a_replace_by_push_runs_on_the_device`.
 
 ## REQ-P-008 No web handler, no environment
 

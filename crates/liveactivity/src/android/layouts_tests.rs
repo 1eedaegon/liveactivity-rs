@@ -523,6 +523,7 @@ fn a_file_store_keeps_the_entries_across_instances() {
         Entry {
             snapshot: input.snapshot.clone(),
             origin: input,
+            replaced: None,
             degraded: vec!["layout.island".into()],
             actions: vec!["call".into()],
         },

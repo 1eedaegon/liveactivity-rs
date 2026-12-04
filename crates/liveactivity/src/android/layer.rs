@@ -4,7 +4,7 @@
 
 use super::{AndroidFiles, LiveUpdateBackend};
 use crate::{
-    Error, LayoutEndInput, LayoutUpdateInput, Result, Validate,
+    Error, LayoutEndInput, LayoutReplaceInput, LayoutUpdateInput, Result, Validate,
     push::layer::{Layer, Wire},
 };
 use liveupdate::{Driver, ErrorCode, push::outcome};
@@ -26,11 +26,13 @@ impl<D: Driver + 'static> LiveUpdateBackend<D> {
         let Some(wire) = Wire::read(member) else {
             return "{}".to_owned();
         };
-        let (command, key, revision) = (
-            wire.command.clone(),
-            wire.activity_key.clone(),
-            wire.revision(),
-        );
+        // A replace is reported as the update it is to the AAR, whose event store takes a start, an update and an
+        // end.
+        let command = match wire.command.as_str() {
+            "replace" => "update".to_owned(),
+            command => command.to_owned(),
+        };
+        let (key, revision) = (wire.activity_key.clone(), wire.revision());
         // An outcome that the AAR's event store refuses would be lost the same way, unexplained.
         if !storable(&key, revision) {
             return "{}".to_owned();
@@ -74,6 +76,24 @@ impl<D: Driver + 'static> LiveUpdateBackend<D> {
                     ..input
                 };
                 Ok(layouts.update(&self.engine, input)?.id)
+            }
+            Layer::Replace {
+                layout,
+                styles,
+                snapshot,
+                alert,
+            } => {
+                let input = LayoutReplaceInput {
+                    styles,
+                    alert,
+                    ..LayoutReplaceInput::new(key.clone(), *layout, snapshot)
+                };
+                input.validate()?;
+                let input = LayoutReplaceInput {
+                    id: live()?,
+                    ..input
+                };
+                Ok(layouts.replace_layout(&self.engine, input)?.id)
             }
             Layer::End { snapshot, policy } => {
                 let input = LayoutEndInput {

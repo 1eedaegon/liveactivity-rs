@@ -5,7 +5,9 @@ use super::{
     Application, Event, Message, Platform, Priority, Request,
     layer::{LAYER_KEY, Wire},
 };
-use crate::{EndPolicy, Error, LayoutEndInput, LayoutUpdateInput, Result, Validate};
+use crate::{
+    EndPolicy, Error, LayoutEndInput, LayoutReplaceInput, LayoutUpdateInput, Result, Validate,
+};
 use serde_json::json;
 
 /// The bytes of UTF-8 that FCM carries in a message's data, its keys and values together.
@@ -82,6 +84,16 @@ fn check(message: &Message) -> Result<()> {
         Event::Update(snapshot) => LayoutUpdateInput {
             alert: message.alert.clone(),
             ..LayoutUpdateInput::new(message.key.clone(), (**snapshot).clone())
+        }
+        .validate(),
+        Event::Replace { layout, snapshot } => LayoutReplaceInput {
+            styles: message.styles.clone(),
+            alert: message.alert.clone(),
+            ..LayoutReplaceInput::new(
+                message.key.clone(),
+                (**layout).clone(),
+                (**snapshot).clone(),
+            )
         }
         .validate(),
         Event::End => {

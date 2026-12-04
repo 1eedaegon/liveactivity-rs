@@ -397,6 +397,59 @@ pub struct LayoutUpdateInput {
     pub alert: Option<Alert>,
 }
 
+/// The input of `replace_layout`: a layout and its styles in place of the ones the activity shows, with every
+/// value of the new layout, under a higher revision. It is checked as the content of a start, so the values need
+/// not have the keys or the types of the content before.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LayoutReplaceInput {
+    /// The handle of the activity, new for every start.
+    pub id: String,
+    /// One tree per region, the two tints and the URL a tap opens, in place of the ones the activity shows.
+    pub layout: Layout,
+    /// Styles by token, in place of the ones the activity shows; nodes name them with `style`.
+    #[serde(default, deserialize_with = "non_null", skip_serializing_if = "none")]
+    pub styles: Option<BTreeMap<String, Style>>,
+    /// The values of the new layout, with their revision.
+    pub snapshot: LayoutSnapshot,
+    /// An alert that comes with the replace. Without it the replace is silent.
+    #[serde(default, deserialize_with = "non_null", skip_serializing_if = "none")]
+    pub alert: Option<Alert>,
+}
+
+impl LayoutReplaceInput {
+    /// A silent replace of what the activity `id` shows by `layout` with its values, without styles.
+    pub fn new(id: impl Into<String>, layout: Layout, snapshot: LayoutSnapshot) -> Self {
+        Self {
+            id: id.into(),
+            layout,
+            styles: None,
+            snapshot,
+            alert: None,
+        }
+    }
+
+    /// The same request without its layout: what an update of these values would be.
+    pub(crate) fn update(&self) -> LayoutUpdateInput {
+        LayoutUpdateInput {
+            id: self.id.clone(),
+            snapshot: self.snapshot.clone(),
+            alert: self.alert.clone(),
+        }
+    }
+
+    /// `origin` showing what this request brings: the start's own key, fallback and options, with the layout, the
+    /// styles and the values of the replace.
+    pub(crate) fn shown_by(&self, origin: &LayoutStartInput) -> LayoutStartInput {
+        LayoutStartInput {
+            layout: self.layout.clone(),
+            styles: self.styles.clone(),
+            snapshot: self.snapshot.clone(),
+            ..origin.clone()
+        }
+    }
+}
+
 impl LayoutStartInput {
     /// A start of `layout` under the application's own `activity_key`, with its first values: without styles,
     /// options or a push request, and shown as a notification where the platform has no native presentation.
@@ -799,6 +852,20 @@ impl Validate for LayoutUpdateInput {
     }
 }
 
+/// A key that every start takes, for the checks of a content that has none of its own.
+const ANY_KEY: &str = "replace";
+
+impl Validate for LayoutReplaceInput {
+    fn validate(&self) -> Result<()> {
+        // The id, the snapshot and the alert as an update's.
+        self.update().validate()?;
+        // The layout, the styles and the values as the content of a start: the rules of the layout and of the
+        // styles, each reference to a value, and the weight of the three.
+        let content = LayoutStartInput::new(ANY_KEY, self.layout.clone(), self.snapshot.clone());
+        self.shown_by(&content).validate_contract()
+    }
+}
+
 impl Validate for LayoutEndInput {
     fn validate(&self) -> Result<()> {
         wire::Validate::validate(&self.wire())?;
@@ -915,7 +982,7 @@ fn strict<T: DeserializeOwned + Serialize + Validate>(input: &serde_json::Value)
     Ok(typed)
 }
 
-/// A JSON request of `command` (`start_layout`, `update_layout` or `end_layout`), read strictly as that command's
+/// A JSON request of `command` (`start_layout`, `update_layout`, `replace_layout` or `end_layout`), read strictly as that command's
 /// request and then in the caller's type. The request is read in this crate's types first, which know what each
 /// platform takes beside the layout; activitykit checks the part it knows.
 pub(crate) fn parse<T: DeserializeOwned + Validate>(
@@ -925,6 +992,7 @@ pub(crate) fn parse<T: DeserializeOwned + Validate>(
     match command {
         "start_layout" => strict::<LayoutStartInput>(&input).map(|_| ())?,
         "update_layout" => strict::<LayoutUpdateInput>(&input).map(|_| ())?,
+        "replace_layout" => strict::<LayoutReplaceInput>(&input).map(|_| ())?,
         "end_layout" => strict::<LayoutEndInput>(&input).map(|_| ())?,
         _ => return Err(Error::invalid()),
     }

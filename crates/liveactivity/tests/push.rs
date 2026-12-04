@@ -648,3 +648,96 @@ fn req_p_004_what_a_start_and_a_snapshot_carry() {
         .unwrap_err();
     assert_eq!(error.code, "INVALID_INPUT");
 }
+
+#[test]
+fn req_p_010_a_replace_to_an_fcm_target() {
+    // REQ-P-010
+    use liveactivity::Style;
+    // What the delivery shows once it arrived, bound to a value of its own.
+    let arrived = Layout::new(vstack([
+        text("At the door").style("title"),
+        text(Bound::key("ask")),
+    ]));
+    let asked = LayoutSnapshot::new(4, values(json!({ "ask": "Rate the delivery" })));
+    let styles: BTreeMap<String, Style> =
+        serde_json::from_value(json!({ "title": { "weight": "bold" } })).unwrap();
+    let replace = Message::replace("delivery:7", arrived.clone(), asked.clone())
+        .styles(styles.clone())
+        .alert(Alert::new("Delivery", "At the door"));
+    assert_eq!(replace.key(), "delivery:7");
+
+    // The layer's member carries the layout and the styles beside the snapshot, under the names a start has.
+    let request = replace.request(&fcm(), &android()).unwrap();
+    assert_eq!(request.platform, Platform::Fcm);
+    assert_eq!(
+        layer(&request),
+        json!({ "v": 1, "command": "replace", "activityKey": "delivery:7",
+            "layout": serde_json::to_value(&arrived).unwrap(),
+            "styles": { "title": { "weight": "bold" } },
+            "snapshot": { "revision": 4, "values": { "ask": "Rate the delivery" } },
+            "alert": { "title": "Delivery", "body": "At the door" } })
+    );
+    // Without styles the member has none.
+    let plain = Message::replace(
+        "delivery:7",
+        Layout::new(vstack([text(Bound::key("ask"))])),
+        asked.clone(),
+    );
+    assert!(
+        layer(&plain.request(&fcm(), &android()).unwrap())
+            .get("styles")
+            .is_none()
+    );
+
+    // Checked as the command: a reference without its value, a style that is not there, a marked value.
+    let code = |message: Message| message.request(&fcm(), &android()).unwrap_err().code;
+    assert_eq!(
+        code(Message::replace("delivery:7", arrived.clone(), snapshot(4))),
+        "INVALID_INPUT"
+    );
+    assert_eq!(
+        code(Message::replace(
+            "delivery:7",
+            arrived.clone(),
+            asked.clone()
+        )),
+        "INVALID_INPUT"
+    );
+    let marked = LayoutSnapshot::new(
+        4,
+        values(json!({ "ask": "Rate", "liveActivityTemplate": true })),
+    );
+    assert_eq!(
+        code(Message::replace("delivery:7", plain_layout(), marked)),
+        "INVALID_INPUT"
+    );
+    // Styles belong to a replace, and a last content or a policy to an end.
+    assert_eq!(
+        code(Message::update("delivery:7", snapshot(4)).styles(styles.clone())),
+        "INVALID_INPUT"
+    );
+    assert_eq!(
+        code(
+            Message::replace("delivery:7", plain_layout(), asked.clone())
+                .policy(EndPolicy::Immediate {})
+        ),
+        "INVALID_INPUT"
+    );
+
+    // Within FCM's 4096 bytes, the key and the value of the data together: quotes weigh one each and are written as
+    // two bytes, so this content is within the contract's weight and above what a data message carries.
+    let quotes = "\"".repeat(800);
+    let long = LayoutSnapshot::new(
+        4,
+        values(json!({ "ask": quotes, "more": quotes, "still": quotes })),
+    );
+    assert_eq!(
+        code(Message::replace("delivery:7", plain_layout(), long)),
+        "PAYLOAD_TOO_LARGE"
+    );
+}
+
+/// A layout of one bound text, without a style.
+fn plain_layout() -> Layout {
+    Layout::new(vstack([text(Bound::key("ask"))]))
+}

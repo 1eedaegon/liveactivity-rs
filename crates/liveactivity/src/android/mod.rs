@@ -21,8 +21,8 @@ mod layouts;
 
 use crate::{
     ActivityRecord, BackendContext, BackendFuture, Capabilities, EndInput, Error, Event,
-    LayoutActivityRecord, LayoutEndInput, LayoutStartInput, LayoutUpdateInput, LiveActivityBackend,
-    Permissions, Result, StartInput, UpdateInput, image,
+    LayoutActivityRecord, LayoutEndInput, LayoutReplaceInput, LayoutStartInput, LayoutUpdateInput,
+    LiveActivityBackend, Permissions, Result, StartInput, UpdateInput, image,
 };
 use layouts::{FileStore, Layouts, Settings};
 use liveupdate::{Bridge, Driver, EventKind, JsonDriver, LiveUpdate};
@@ -443,6 +443,10 @@ impl<D: Driver + 'static> LiveActivityBackend for LiveUpdateBackend<D> {
 
     fn update_layout(&self, input: LayoutUpdateInput) -> BackendFuture<'_, LayoutActivityRecord> {
         Box::pin(async move { self.after(self.layouts()?.update(&self.engine, input)) })
+    }
+
+    fn replace_layout(&self, input: LayoutReplaceInput) -> BackendFuture<'_, LayoutActivityRecord> {
+        Box::pin(async move { self.after(self.layouts()?.replace_layout(&self.engine, input)) })
     }
 
     fn end_layout(&self, input: LayoutEndInput) -> BackendFuture<'_, LayoutActivityRecord> {

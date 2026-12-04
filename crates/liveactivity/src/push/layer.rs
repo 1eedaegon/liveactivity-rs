@@ -2,8 +2,9 @@
 //! push entry hands to this crate's on the device.
 
 use super::{Event, Message};
-use crate::{Alert, EndPolicy, Error, LayoutSnapshot, LayoutStartInput, Result};
+use crate::{Alert, EndPolicy, Error, Layout, LayoutSnapshot, LayoutStartInput, Result, Style};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// The member of a data map that liveupdate hands to the layer above it.
 pub(crate) const LAYER_KEY: &str = "liveupdate.layer";
@@ -19,6 +20,11 @@ pub(crate) struct Wire {
     pub(crate) activity_key: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) start: Option<LayoutStartInput>,
+    /// The layout and the styles of a replace, under the names a start has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) layout: Option<Layout>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) styles: Option<BTreeMap<String, Style>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) snapshot: Option<LayoutSnapshot>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -36,6 +42,12 @@ pub(crate) enum Layer {
         snapshot: LayoutSnapshot,
         alert: Option<Alert>,
     },
+    Replace {
+        layout: Box<Layout>,
+        styles: Option<BTreeMap<String, Style>>,
+        snapshot: LayoutSnapshot,
+        alert: Option<Alert>,
+    },
     End {
         snapshot: Option<LayoutSnapshot>,
         policy: EndPolicy,
@@ -50,6 +62,8 @@ impl Wire {
             command: command.into(),
             activity_key: message.key.clone(),
             start: None,
+            layout: None,
+            styles: None,
             snapshot: None,
             alert: message.alert.clone(),
             policy: None,
@@ -62,6 +76,12 @@ impl Wire {
             Event::Update(snapshot) => Self {
                 snapshot: Some((**snapshot).clone()),
                 ..wire("update")
+            },
+            Event::Replace { layout, snapshot } => Self {
+                layout: Some((**layout).clone()),
+                styles: message.styles.clone(),
+                snapshot: Some((**snapshot).clone()),
+                ..wire("replace")
             },
             Event::End => Self {
                 snapshot: message.final_content.clone(),
@@ -84,15 +104,18 @@ impl Wire {
     /// this crate's.
     pub(crate) fn read(member: &str) -> Option<Self> {
         let wire: Self = serde_json::from_str(member).ok()?;
-        (wire.v == VERSION && matches!(wire.command.as_str(), "start" | "update" | "end"))
-            .then_some(wire)
+        let known = matches!(
+            wire.command.as_str(),
+            "start" | "update" | "replace" | "end"
+        );
+        (wire.v == VERSION && known).then_some(wire)
     }
 
     /// The snapshot's revision, as liveupdate's outcome names it; none for an end without content.
     pub(crate) fn revision(&self) -> Option<u64> {
         match self.command.as_str() {
             "start" => self.start.as_ref().map(|start| start.snapshot.revision),
-            "update" => self.snapshot.as_ref().map(|snapshot| snapshot.revision),
+            "update" | "replace" => self.snapshot.as_ref().map(|snapshot| snapshot.revision),
             _ => None,
         }
     }
@@ -100,12 +123,27 @@ impl Wire {
     /// What the member asks for, or `INVALID_INPUT` when its members do not belong to its command.
     pub(crate) fn layer(self) -> Result<Layer> {
         let refused = || Error::new("INVALID_INPUT", "The members do not belong to the command.");
+        // A layout and its styles belong to a replace alone.
+        let layout = match (self.command.as_str(), self.layout, self.styles) {
+            ("replace", Some(layout), styles) => Some((layout, styles)),
+            ("replace", None, _) | (_, Some(_), _) | (_, None, Some(_)) => return Err(refused()),
+            (_, None, None) => None,
+        };
         match (
             self.command.as_str(),
             self.start,
             self.snapshot,
             self.policy,
         ) {
+            ("replace", None, Some(snapshot), None) => {
+                let (layout, styles) = layout.ok_or_else(refused)?;
+                Ok(Layer::Replace {
+                    layout: Box::new(layout),
+                    styles,
+                    snapshot,
+                    alert: self.alert,
+                })
+            }
             ("start", Some(start), None, None) if start.activity_key == self.activity_key => {
                 Ok(Layer::Start(Box::new(start)))
             }

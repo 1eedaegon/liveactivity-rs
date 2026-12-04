@@ -18,17 +18,19 @@ pub(crate) fn parse<T: DeserializeOwned + Validate>(value: Value) -> Result<T> {
 }
 
 /// A JSON request of `command` as its typed input, checked against the contract: `start`, `update` and `end` of the
-/// templates, and `start_layout`, `update_layout` and `end_layout`, which are also read strictly, as activitykit
-/// does. A framework that receives requests as JSON parses them with this.
+/// templates, and `start_layout`, `update_layout`, `replace_layout` and `end_layout`, which are also read strictly,
+/// as activitykit does. A framework that receives requests as JSON parses them with this.
 pub fn parse_request<T: DeserializeOwned + Validate>(command: &str, input: Value) -> Result<T> {
     match command {
-        "start_layout" | "update_layout" | "end_layout" => layout::parse(command, input),
+        "start_layout" | "update_layout" | "replace_layout" | "end_layout" => {
+            layout::parse(command, input)
+        }
         _ => parse(input),
     }
 }
 
 /// Validate a JSON request without invoking any native API: `start`, `update` and `end` of contract v1, and
-/// `start_layout`, `update_layout` and `end_layout` of contract v2, which activitykit checks.
+/// `start_layout`, `update_layout`, `replace_layout` and `end_layout` of contract v2, which activitykit checks.
 pub fn validate_request(command: &str, input: Value) -> Result<()> {
     match command {
         "start" => parse::<StartInput>(input).map(|_| ()),
@@ -36,6 +38,7 @@ pub fn validate_request(command: &str, input: Value) -> Result<()> {
         "end" => parse::<EndInput>(input).map(|_| ()),
         "start_layout" => layout::parse::<layout::LayoutStartInput>(command, input).map(|_| ()),
         "update_layout" => layout::parse::<layout::LayoutUpdateInput>(command, input).map(|_| ()),
+        "replace_layout" => layout::parse::<layout::LayoutReplaceInput>(command, input).map(|_| ()),
         "end_layout" => layout::parse::<layout::LayoutEndInput>(command, input).map(|_| ()),
         _ => Err(Error::invalid()),
     }

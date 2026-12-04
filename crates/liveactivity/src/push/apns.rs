@@ -31,6 +31,12 @@ pub(super) fn request(
                 "An APNs request needs the application's bundle id, for its topic.",
             )
         })?;
+    // A replace on iOS waits for the engine's part: the content state that carries a layout.
+    if matches!(message.event, Event::Replace { .. }) {
+        return Err(Error::unsupported_feature(
+            "A replace of a layout is not pushed to iOS yet.",
+        ));
+    }
     let mut headers = vec![("apns-push-type", PUSH_TYPE.to_owned())];
     let path = match (target, &message.event) {
         (Target::ApnsPushToStart { token }, Event::Start { .. })
@@ -105,6 +111,12 @@ fn payload(message: &Message) -> Result<Payload> {
                 Payload::update(Values::from(snapshot.values.clone())).revision(snapshot.revision),
                 snapshot,
             )
+        }
+        // Refused before the payload is asked for: see `request`.
+        Event::Replace { .. } => {
+            return Err(Error::unsupported_feature(
+                "A replace of a layout is not pushed to iOS yet.",
+            ));
         }
         Event::End => {
             let policy = message.policy.clone().unwrap_or(EndPolicy::Default {});

@@ -1,8 +1,8 @@
 use crate::{
     ActivityRecord, Backend, BackendFuture, Capabilities, EndInput, Error, EventSink,
-    FeatureSupport, LayoutActivityRecord, LayoutEndInput, LayoutStartInput, LayoutUpdateInput,
-    LiveActivity, LiveActivityBackend, PermissionKind, PermissionState, Permissions, Result,
-    StartInput, UpdateInput,
+    FeatureSupport, LayoutActivityRecord, LayoutEndInput, LayoutReplaceInput, LayoutStartInput,
+    LayoutUpdateInput, LiveActivity, LiveActivityBackend, PermissionKind, PermissionState,
+    Permissions, Result, StartInput, UpdateInput,
 };
 use std::sync::Arc;
 
@@ -78,6 +78,13 @@ impl LiveActivityBackend for UnsupportedBackend {
     }
 
     fn update_layout(&self, _input: LayoutUpdateInput) -> BackendFuture<'_, LayoutActivityRecord> {
+        unsupported()
+    }
+
+    fn replace_layout(
+        &self,
+        _input: LayoutReplaceInput,
+    ) -> BackendFuture<'_, LayoutActivityRecord> {
         unsupported()
     }
 

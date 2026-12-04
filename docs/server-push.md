@@ -144,12 +144,13 @@ text and an immediate end removed it. With the application's process gone (`am k
 and showed the activity.
 
 Timed on 2026-12-05 with the same setup, at FCM's normal priority as this sender sends: five pushes of each kind
-with the application in front, in the background, and with its process gone (`am kill`). Every one of the 48
-pushes arrived. From FCM's answer to the change on the screen the median was 0.3 to 0.5 seconds while the process
-lived (0.2 to 3.2), and 4.1 to 4.7 seconds with the process gone (3.8 to 12.6, the slowest on a loaded host): FCM
-began a new process for each of those, for an update and an end as for a start, and the end removed the
-notification. The send itself, the access token included, took half a second. Not seen: a phone, Doze and the
-standby buckets, high priority, an application that was force-stopped, and a token that changes.
+with the application in front, in the background, and with its process gone (`am kill`). All 45 arrived, as did
+the three sent before them as a trial. From FCM's answer to the change on the screen the median was 0.3 to 0.5
+seconds while the process lived (0.2 to 3.2), and 4.1 to 4.7 seconds with the process gone (3.8 to 12.6, the
+slowest on a loaded host): FCM began a new process for each of those, for an update and an end as for a start, and
+the end removed the notification. The send itself, the access token included, took about half a second. Not seen:
+a phone, Doze and the standby buckets, high priority, an application that was force-stopped, and a token that
+changes.
 
 ## 5. Without the sender
 

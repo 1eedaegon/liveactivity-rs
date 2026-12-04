@@ -12,10 +12,10 @@
 use liveactivity::{
     Accessibility, ActivityState, Alert, AndroidContent, AndroidOptions, AndroidPlacement,
     AndroidPresentation, AndroidVisibility, Bound, EndInput, EndPolicy, Event, FeatureSupport,
-    IosOptions, Layout, LayoutEndInput, LayoutPush, LayoutSnapshot, LayoutStartInput,
-    LayoutUpdateInput, LiveActivity, LiveActivityBackend, NotificationAction, PermissionKind,
-    PermissionState, PresentationStyle, ProgressSegment, ProgressStyle, PublicVersion, Result,
-    ScheduledStart, StartInput, TimerStyle, Transition, UpdateInput,
+    IosOptions, Layout, LayoutEndInput, LayoutPush, LayoutReplaceInput, LayoutSnapshot,
+    LayoutStartInput, LayoutUpdateInput, LiveActivity, LiveActivityBackend, NotificationAction,
+    PermissionKind, PermissionState, PresentationStyle, ProgressSegment, ProgressStyle,
+    PublicVersion, Result, ScheduledStart, StartInput, TimerStyle, Transition, UpdateInput,
     activitykit::{
         layout::{button, hstack, link, progress, symbol, text, toggle, vstack},
         values,
@@ -134,6 +134,28 @@ async fn layout(live: &LiveActivity) -> Result<String> {
     let update = LayoutUpdateInput::new(&record.id, LayoutSnapshot::new(1, values));
     live.update_layout(update).await?;
     Ok(record.id)
+}
+
+/// Another layout for the activity that runs: a replace brings the tree and the values of that tree, and an update
+/// after it sends values of the new layout.
+async fn another_layout(live: &LiveActivity) -> Result<()> {
+    // What the delivery shows once it arrived: another tree, bound to a value of its own.
+    let arrived = Layout::new(vstack([
+        text("At the door"),
+        button("rate", text(Bound::key("ask"))),
+    ]));
+    let values = values! { "ask" => "Rate the delivery" }.into_inner();
+    let card = live.layout_activity("delivery:7");
+    card.replace(|id, revision| {
+        LayoutReplaceInput::new(id, arrived, LayoutSnapshot::new(revision, values))
+    })
+    .await?;
+
+    // After it an update sends values of the new layout.
+    let values = values! { "ask" => "Thank you" }.into_inner();
+    card.update(|id, revision| LayoutUpdateInput::new(id, LayoutSnapshot::new(revision, values)))
+        .await?;
+    Ok(())
 }
 
 /// Links, accessibility, motion and privacy: members of the layout, which iOS draws. On Android the notification
@@ -454,6 +476,7 @@ fn main() -> Result<()> {
 
         // The rest needs a platform that draws layouts: here each answers its error code.
         println!("layout: {}", code(layout(&live).await));
+        println!("another layout: {}", code(another_layout(&live).await));
         println!(
             "links, accessibility and motion: {}",
             code(links_accessibility_and_motion(&live).await)

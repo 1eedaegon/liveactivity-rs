@@ -4013,6 +4013,19 @@ fn req_a_041_a_tap_on_a_replaced_control_still_comes() {
     let direct = block_on(live.start_layout(direct)).unwrap();
     let replaced = block_on(live.replace_layout(shown)).unwrap();
     assert_eq!(replaced.degraded_features, direct.degraded_features);
+
+    // A toggle that was replaced still reports its tap, and asks for no state: the layout shown has none of it.
+    let _ = taps.try_iter().count();
+    driver.tap(&record.id, 5, "mute");
+    block_on(live.sync_events()).unwrap();
+    let asked: Vec<(String, Option<bool>)> = taps
+        .try_iter()
+        .filter_map(|event| match event {
+            Event::Action(action) => Some((action.action_id, action.on)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(asked, [("mute".to_owned(), None)]);
     let listed = block_on(live.list_layout()).unwrap();
     let listed = listed.iter().find(|listed| listed.id == record.id).unwrap();
     assert_eq!(listed.degraded_features, direct.degraded_features);
@@ -4078,6 +4091,25 @@ fn req_p_010_a_replace_by_push_runs_on_the_device() {
     let missing: serde_json::Value =
         serde_json::from_str(&backend.push_layer(&layer_member(&nobody))).unwrap();
     assert_eq!(missing["code"], "NOT_FOUND");
+
+    // Members that do not belong to their command are refused: a replace without its layout, an update with one,
+    // and styles beside an update.
+    let member: serde_json::Value = serde_json::from_str(&layer_member(&message)).unwrap();
+    let outcome = |member: serde_json::Value| -> serde_json::Value {
+        serde_json::from_str(&backend.push_layer(&member.to_string())).unwrap()
+    };
+    let mut bare = member.clone();
+    bare.as_object_mut().unwrap().remove("layout");
+    assert_eq!(outcome(bare)["code"], "INVALID_INPUT");
+    let mut update_with_a_layout = member.clone();
+    update_with_a_layout["command"] = "update".into();
+    assert_eq!(outcome(update_with_a_layout)["code"], "INVALID_INPUT");
+    let mut update_with_styles = member.clone();
+    update_with_styles["command"] = "update".into();
+    update_with_styles.as_object_mut().unwrap().remove("layout");
+    update_with_styles["styles"] = serde_json::json!({ "title": { "weight": "bold" } });
+    assert_eq!(outcome(update_with_styles)["code"], "INVALID_INPUT");
+    assert_eq!(driver.lock().posts, posts);
 
     // A member of a command that this version does not know is no message of its own: nothing is answered.
     let later = layer_member(&message).replace("\"command\":\"replace\"", "\"command\":\"morph\"");

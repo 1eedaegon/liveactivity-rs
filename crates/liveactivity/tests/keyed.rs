@@ -751,5 +751,22 @@ fn req_c_016_a_replace_that_fell_behind_is_sent_once_more() {
             .await
             .unwrap();
         assert_eq!(next.snapshot.revision, 3);
+
+        // The activity ended elsewhere and the key began a new one: the kept id is not found, and the same input
+        // goes to the activity that runs now, at its next revision.
+        other.end().await.unwrap();
+        let anew = other.start(|key| ride(key, json!({}))).await.unwrap();
+        assert_ne!(anew.id, started.id);
+        let replaced = card
+            .replace(|id, revision| {
+                assert_eq!((id, revision), (started.id.as_str(), 4));
+                arrived(id, revision, "Rate the ride")
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            (replaced.id.as_str(), replaced.snapshot.revision),
+            (anew.id.as_str(), 1)
+        );
     });
 }

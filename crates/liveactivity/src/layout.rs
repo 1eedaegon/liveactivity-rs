@@ -437,17 +437,6 @@ impl LayoutReplaceInput {
             alert: self.alert.clone(),
         }
     }
-
-    /// `origin` showing what this request brings: the start's own key, fallback and options, with the layout, the
-    /// styles and the values of the replace.
-    pub(crate) fn shown_by(&self, origin: &LayoutStartInput) -> LayoutStartInput {
-        LayoutStartInput {
-            layout: self.layout.clone(),
-            styles: self.styles.clone(),
-            snapshot: self.snapshot.clone(),
-            ..origin.clone()
-        }
-    }
 }
 
 impl LayoutStartInput {
@@ -861,8 +850,11 @@ impl Validate for LayoutReplaceInput {
         self.update().validate()?;
         // The layout, the styles and the values as the content of a start: the rules of the layout and of the
         // styles, each reference to a value, and the weight of the three.
-        let content = LayoutStartInput::new(ANY_KEY, self.layout.clone(), self.snapshot.clone());
-        self.shown_by(&content).validate_contract()
+        let content = LayoutStartInput {
+            styles: self.styles.clone(),
+            ..LayoutStartInput::new(ANY_KEY, self.layout.clone(), self.snapshot.clone())
+        };
+        content.validate_contract()
     }
 }
 
@@ -982,8 +974,8 @@ fn strict<T: DeserializeOwned + Serialize + Validate>(input: &serde_json::Value)
     Ok(typed)
 }
 
-/// A JSON request of `command` (`start_layout`, `update_layout`, `replace_layout` or `end_layout`), read strictly as that command's
-/// request and then in the caller's type. The request is read in this crate's types first, which know what each
+/// A JSON request of `command` (`start_layout`, `update_layout`, `replace_layout` or `end_layout`), read strictly
+/// as that command's request and then in the caller's type. The request is read in this crate's types first, which know what each
 /// platform takes beside the layout; activitykit checks the part it knows.
 pub(crate) fn parse<T: DeserializeOwned + Validate>(
     command: &str,

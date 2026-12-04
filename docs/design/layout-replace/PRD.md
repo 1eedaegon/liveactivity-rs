@@ -110,6 +110,11 @@ With activitykit's part, planned:
   device has it.
 - **The start's layout stays in the attributes.** ActivityKit keeps it for the activity's life, so its bytes count
   in every later content. An activity that will be replaced starts with a small layout.
+- **The store follows liveupdate.** On Android the store is written after liveupdate took the content, as after
+  any update. A store that cannot be written then leaves the notification ahead of it: the next content is
+  checked against the layout before. A disk that fails is not made whole by an order of two writes.
+- **A toggle that was replaced asks for no state.** Its tap comes, as a button's does; the state it would ask for
+  was in a layout the activity no longer shows.
 - **An application built before the command.** On iOS its widget passes over the content's layout and draws the
   start's; on Android the message does nothing. A server sends a replace only to an application built with it.
 

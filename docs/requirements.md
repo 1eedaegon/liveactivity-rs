@@ -1029,12 +1029,17 @@ toggle's tap asks for the other state than the layout shown has. The rules of RE
   device that changes styles (`android_presentation.style_change`). Elsewhere it is `UNSUPPORTED_FEATURE`, and
   the activity and the store stay as they were.
 - **A tap on what was replaced.** A tap on a button or a toggle of a layout that was replaced still comes as an
-  event, as a tap on an Android content that was replaced does: the store keeps the last 32 such action ids.
+  event, as a tap on an Android content that was replaced does: the store keeps the last 32 such action ids. Such
+  a toggle asks for no state, since the layout shown has none of it.
+- **A store of the version before** has no replace in its entries and reads as it was: its activities show their
+  start's layout.
 
 Evidence: `exchange::req_a_041_a_replace_projects_the_new_layout_and_updates_keep_it`,
 `exchange::req_a_041_a_replace_keeps_the_rules_of_a_revision`,
-`exchange::req_a_041_another_style_needs_a_device_that_changes_styles` and
-`exchange::req_a_041_a_tap_on_a_replaced_control_still_comes`.
+`exchange::req_a_041_another_style_needs_a_device_that_changes_styles`,
+`exchange::req_a_041_a_tap_on_a_replaced_control_still_comes` and, in the crate,
+`android::layouts::tests::req_a_041_a_store_of_the_version_before_reads_as_it_was` and
+`android::layouts::tests::req_a_041_the_last_32_action_ids_are_kept`.
 
 ## REQ-A-036 A message to an Android target
 
@@ -1175,7 +1180,8 @@ Evidence: `push_send::req_p_009_a_sender_for_fcm` and `push_send::req_p_009_each
 layout of the activity of a key. It is checked as `replace_layout` is; styles on another message are
 `INVALID_INPUT`. Its request to an FCM target carries the layer's member with the layout, within FCM's 4096 bytes.
 On the device the layer runs `replace_layout` on the live activity of the key and answers the outcome of an
-update, which is what the AAR's event store takes: the application learns of it as of a pushed update
+update, which is what the AAR's event store takes; a member whose layout or styles do not belong to its command is
+`INVALID_INPUT`: the application learns of it as of a pushed update
 (REQ-A-038, REQ-A-039). An application built before the command reads no message of its version in the member and
 does nothing.
 

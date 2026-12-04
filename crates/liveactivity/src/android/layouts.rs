@@ -78,21 +78,58 @@ impl Replaced {
             snapshot: snapshot.clone(),
         }
     }
+
+    /// The start `origin` showing this replace: its own key, fallback and options, with the layout, the styles
+    /// and the values of the replace.
+    fn shown_by(&self, origin: &LayoutStartInput) -> LayoutStartInput {
+        LayoutStartInput {
+            layout: self.layout.clone(),
+            styles: self.styles.clone(),
+            snapshot: self.snapshot.clone(),
+            ..origin.clone()
+        }
+    }
 }
 
 impl Entry {
-    /// The start as the activity shows it now: its own key, fallback and options, with the layout, the styles and
-    /// the first values of the latest replace where there was one. Content is checked against it and projected
-    /// from it.
+    /// The start as the activity shows it now: the start's own, or the latest replace's layout, styles and first
+    /// values under the start's key, fallback and options. Content is checked against it and projected from it.
     fn shows(&self) -> LayoutStartInput {
         match &self.replaced {
-            Some(replaced) => LayoutStartInput {
-                layout: replaced.layout.clone(),
-                styles: replaced.styles.clone(),
-                snapshot: replaced.snapshot.clone(),
-                ..self.origin.clone()
-            },
+            Some(replaced) => replaced.shown_by(&self.origin),
             None => self.origin.clone(),
+        }
+    }
+
+    /// Whether `snapshot`, with the layout of `replace` where it is one, is the content the activity has: the
+    /// same values and, for a replace, the same layout and styles as shown. An update names no layout.
+    fn has(&self, snapshot: &LayoutSnapshot, replace: Option<&Replaced>) -> bool {
+        let same_layout = replace.is_none_or(|replaced| {
+            let shown = self.shows();
+            replaced.layout == shown.layout && replaced.styles == shown.styles
+        });
+        *snapshot == self.snapshot && same_layout
+    }
+
+    /// The entry once the activity took `snapshot`, with the layout of `replace` where it is one. The buttons and
+    /// toggles of the layout that a replace takes away stay declared, with the actions of the Android contents
+    /// before: a tap on one may still come.
+    fn taking(
+        &self,
+        snapshot: LayoutSnapshot,
+        replace: Option<Replaced>,
+        degraded: Vec<String>,
+    ) -> Self {
+        let left = match &replace {
+            Some(_) => control_ids(&self.shows().layout.lock_screen),
+            None => Vec::new(),
+        };
+        Self {
+            origin: self.origin.clone(),
+            actions: with_actions(kept_with(self.actions.clone(), left), &snapshot),
+            replaced: replace.or_else(|| self.replaced.clone()),
+            snapshot,
+            degraded,
         }
     }
 }
@@ -525,11 +562,7 @@ impl<D: liveupdate::Driver, S: Store> Layouts<D, S> {
         let Content { snapshot, replace } = content;
         // What the activity shows once the content is taken: the layout of this replace, or the one it shows.
         let shows = match &replace {
-            Some(replaced) => Entry {
-                replaced: Some(replaced.clone()),
-                ..entry.clone()
-            }
-            .shows(),
+            Some(replaced) => replaced.shown_by(&entry.origin),
             None => entry.shows(),
         };
         match &replace {
@@ -558,12 +591,7 @@ impl<D: liveupdate::Driver, S: Store> Layouts<D, S> {
             ));
         }
         if snapshot.revision == entry.snapshot.revision {
-            // The same content is the same values and, for a replace, the same layout and styles as shown.
-            let same_layout = replace.as_ref().is_none_or(|replaced| {
-                let shown = entry.shows();
-                replaced.layout == shown.layout && replaced.styles == shown.styles
-            });
-            return if snapshot == entry.snapshot && same_layout {
+            return if entry.has(&snapshot, replace.as_ref()) {
                 Ok(current.clone())
             } else {
                 Err(Error::new(
@@ -595,19 +623,8 @@ impl<D: liveupdate::Driver, S: Store> Layouts<D, S> {
                 Err(error) => return Err(android_liveupdate::error(error)),
             }
         };
-        // The buttons and toggles of the layout that a replace takes away stay declared, with the actions of the
-        // Android contents before: a tap on one may still come.
-        let left = match &replace {
-            Some(_) => control_ids(&entry.shows().layout.lock_screen),
-            None => Vec::new(),
-        };
-        let entry = Entry {
-            origin: entry.origin.clone(),
-            actions: with_actions(kept_with(entry.actions.clone(), left), &snapshot),
-            replaced: replace.or_else(|| entry.replaced.clone()),
-            snapshot,
-            degraded,
-        };
+        // liveupdate has the content: the store follows, as after any update.
+        let entry = entry.taking(snapshot, replace, degraded);
         entries.insert(id.to_owned(), entry);
         self.store.save(entries)?;
         Ok(record)
@@ -940,10 +957,8 @@ fn placement(input: &LayoutStartInput) -> liveupdate::Placement {
     }
 }
 
-/// Checks `snapshot` as content of the activity that `entry` began: the keys and the value types of its start,
-/// and a public version only for a private activity.
-/// Whether `snapshot` is content of the activity that shows `shows`: the keys and types of its values, the
-/// references of its layout, the weight, and the start's word on a public version.
+/// Checks `snapshot` as content of the activity that shows `shows`: the keys and the value types of what it
+/// shows, the references of its layout, the weight, and a public version only for a private activity.
 fn fits(shows: &LayoutStartInput, id: &str, snapshot: &LayoutSnapshot) -> Result<()> {
     shows.validate_update(&LayoutUpdateInput::new(id, snapshot.clone()))?;
     if shows.takes_public_version_of(snapshot) {

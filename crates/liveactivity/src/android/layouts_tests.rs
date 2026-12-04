@@ -541,6 +541,80 @@ fn a_file_store_keeps_the_entries_across_instances() {
     assert_eq!(store.load().unwrap_err().code, "NATIVE_ERROR");
     fs::remove_dir_all(folder).unwrap();
 }
+
+#[test]
+fn req_a_041_a_store_of_the_version_before_reads_as_it_was() {
+    // REQ-A-041
+    // An entry as the version before this one wrote it has no replace: the activity shows its start's layout.
+    let input = start("snack:1", values("Snack", 0.2));
+    let entry = Entry {
+        snapshot: input.snapshot.clone(),
+        origin: input.clone(),
+        replaced: None,
+        degraded: Vec::new(),
+        actions: Vec::new(),
+    };
+    let written = serde_json::to_value(&entry).unwrap();
+    assert!(written.get("replaced").is_none(), "{written}");
+    let read: Entry = serde_json::from_value(written).unwrap();
+    assert_eq!(read, entry);
+    assert_eq!(read.shows(), input);
+
+    // With a replace the entry is written with it and read back, and shows the replace under the start's key.
+    let replace: LayoutReplaceInput = serde_json::from_value(json!({
+        "id": "id",
+        "layout": { "lockScreen": { "type": "text", "bind": "ask" } },
+        "snapshot": { "revision": 1, "values": { "ask": "More?" } },
+    }))
+    .unwrap();
+    let replaced = entry.taking(
+        replace.snapshot.clone(),
+        Some(Replaced::of(&replace, &replace.snapshot)),
+        Vec::new(),
+    );
+    let read: Entry = serde_json::from_value(serde_json::to_value(&replaced).unwrap()).unwrap();
+    assert_eq!(read, replaced);
+    let shows = read.shows();
+    assert_eq!(
+        (&shows.activity_key, &shows.layout, &shows.snapshot),
+        (&input.activity_key, &replace.layout, &replace.snapshot)
+    );
+    // A later update keeps the replace.
+    let mut later = replace.snapshot.clone();
+    later.revision = 2;
+    assert_eq!(read.taking(later, None, Vec::new()).replaced, read.replaced);
+}
+
+#[test]
+fn req_a_041_the_last_32_action_ids_are_kept() {
+    // REQ-A-041
+    let ids = |range: std::ops::Range<usize>| -> Vec<String> {
+        range.map(|index| format!("action{index}")).collect()
+    };
+    // Each id once, the newest last.
+    assert_eq!(
+        kept_with(ids(0..3), vec!["action1".into(), "action9".into()]),
+        ["action0", "action2", "action1", "action9"]
+    );
+    // No more than the last 32: the oldest go first.
+    let kept = kept_with(ids(0..30), ids(30..40));
+    assert_eq!(kept.len(), ACTIONS_KEPT);
+    assert_eq!(kept, ids(8..40));
+
+    // The buttons and toggles of a tree, shown or not, wherever they stand: a replace keeps them declared.
+    let layout: Layout =
+        serde_json::from_value(json!({ "lockScreen": { "type": "vstack", "children": [
+        { "type": "button", "actionId": "pet", "child": { "type": "text", "value": "Pet" } },
+        { "type": "hstack", "children": [
+            { "type": "toggle", "actionId": "mute", "bind": "muted", "if": "muted",
+              "child": { "type": "text", "value": "Mute" } },
+            { "type": "text", "value": "no control" },
+        ] },
+    ] } }))
+        .unwrap();
+    assert_eq!(control_ids(&layout.lock_screen), ["pet", "mute"]);
+}
+
 #[test]
 fn a_picture_liveupdate_can_draw_is_named_by_its_app_file_path() {
     let files = std::env::temp_dir().join(format!("live-activity-files-{}", std::process::id()));

@@ -927,12 +927,14 @@ could not be set, and the activity is kept without one. Send the same start agai
 **An update answers `UNSUPPORTED_FEATURE`.** Its snapshot has another notification style than the
 activity shows, and the device does not offer `styleChange`.
 
-**The application closes at an update or an end of a layout activity, in a debug build.** The call
-ran out of stack: a native crash with serde's readers on top of it, on a thread that the
-application's own frames had half filled, such as a web view's that hands an event over. An
-unoptimized build of this crate 1.2.0 took about 700 KB for such a call, and earlier versions about
-450 KB; from 1.2.1 the calls of a layout activity run within 320 KB, and the backend reads its store
-on a thread of its own. Update the crate. A release build was never near it.
+**The application closes at an update or an end of a layout activity.** The call ran out of stack:
+a native crash with serde's readers on top of it, on a thread that the application's own frames had
+half filled, such as a web view's that hands an event over. Measured on a host, such a call of this
+crate 1.2.0 took 700 KB of stack and more in an unoptimized build and about 200 KB in an optimized
+one, and 1.1.2 about 450 KB unoptimized. From 1.2.1 it takes about 220 KB and about 75 KB, and the
+backend reads its store on a thread of its own. Update the crate. A request that the application
+reads from JSON on such a thread takes stack of its own before the call: `parse_request` of a start
+with the deepest layout about 250 KB in an unoptimized build.
 
 **A layout with a `progress`, or a content of the progress style, answers `NATIVE_ERROR` on
 Android 16.** The application packages an AAR of liveupdate older than 0.3.2, which calls, for

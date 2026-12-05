@@ -15,7 +15,9 @@ use liveactivity::{
 use serde_json::{Value as Json, json};
 
 /// The stack the calls are given: less than the 512 KB of a secondary thread on Apple's platforms, whose rest
-/// is the application's.
+/// is the application's. Measured on a host with an unoptimized build, the calls by the key need about 220 KB
+/// and the pushed layer about 185 KB. At 1.2.0 the calls by the key took 700 KB and more, and the pushed layer
+/// takes about 470 KB where its member is read on the caller's stack.
 const SMALL_STACK: usize = 320 * 1024;
 
 /// Runs `calls` on a thread of its own with the small stack. A panic of theirs fails the test that waits.

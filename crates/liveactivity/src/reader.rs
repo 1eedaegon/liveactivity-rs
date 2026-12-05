@@ -10,7 +10,7 @@ use serde::de::DeserializeOwned;
 const STACK: usize = 2 * 1024 * 1024;
 
 /// `json` read as a `T`, or nothing where it is not one. The reading runs on a thread of its own, and on the
-/// caller's where no thread is to be had.
+/// caller's where no thread is to be had. A panic of the reading is the caller's either way.
 pub(crate) fn read<T: DeserializeOwned + Send>(json: &[u8]) -> Option<T> {
     let parse = || serde_json::from_slice::<T>(json).ok();
     std::thread::scope(|scope| {
@@ -18,8 +18,9 @@ pub(crate) fn read<T: DeserializeOwned + Send>(json: &[u8]) -> Option<T> {
             .stack_size(STACK)
             .spawn_scoped(scope, parse);
         match reader {
-            // A reader that panicked has read nothing.
-            Ok(reader) => reader.join().unwrap_or(None),
+            Ok(reader) => reader
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
             Err(_) => parse(),
         }
     })
@@ -40,6 +41,19 @@ mod tests {
         );
         assert_eq!(read_map(r#"{"a":"one"}"#), None);
         assert_eq!(read_map(""), None);
+    }
+
+    #[test]
+    fn req_n_003_a_readers_panic_is_the_callers() {
+        // REQ-N-003: as it was when the caller read on its own thread, and not an answer of nothing.
+        struct Panics;
+        impl<'de> serde::Deserialize<'de> for Panics {
+            fn deserialize<D: serde::Deserializer<'de>>(_: D) -> Result<Self, D::Error> {
+                panic!("the reader's own")
+            }
+        }
+        let read = std::panic::catch_unwind(|| read::<Panics>(b"1").is_some());
+        assert!(read.is_err());
     }
 
     #[test]

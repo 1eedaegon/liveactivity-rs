@@ -1287,9 +1287,9 @@ takes a warning for an error and runs over every target.
 The calls of a layout activity leave the stack of their thread to the application. A start, an update, a replace,
 an end and the list of an activity with the deepest layout the contract takes run on a thread with 320 KB of stack
 in an unoptimized build: through the Android default backend, where a layer that a push hands the device does so
-as well, and on iOS. A secondary thread has 512 KB on Apple's platforms and about 1 MB on Android, and the
-application's own frames lie under the call; the thread of a web view that hands an event to the application is
-one such thread.
+as well, and through the iOS backend as far as the engine's kit, in whose place the test has a fake. A secondary
+thread has 512 KB on Apple's platforms and about 1 MB on Android, and the application's own frames lie under the
+call; the thread of a web view that hands an event to the application is one such thread.
 
 What takes stack in an unoptimized build is a large value in a frame, which the compiler then keeps there many
 times over. So:
@@ -1303,5 +1303,8 @@ The requests are the application's: made from JSON with `parse_request`, the req
 takes a stack of its own to read, about 250 KB in an unoptimized build, on the thread that reads it.
 
 Evidence: `stack::req_n_003_a_layout_activity_runs_on_a_small_stack`,
-`stack::req_n_003_a_pushed_layer_runs_on_a_small_stack` and
-`ios::tests::req_n_003_a_layout_activity_runs_on_a_small_stack`.
+`stack::req_n_003_a_pushed_layer_runs_on_a_small_stack`,
+`ios::tests::req_n_003_a_layout_activity_runs_on_a_small_stack`, and for the reader
+`reader::tests::req_n_003_the_reading_takes_none_of_the_callers_stack` and
+`reader::tests::req_n_003_a_readers_panic_is_the_callers`. No test makes a thread fail to start: that the reading
+then runs on the caller's is read in the code.

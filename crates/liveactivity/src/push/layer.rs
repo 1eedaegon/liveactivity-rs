@@ -51,8 +51,14 @@ pub(crate) enum Layer {
     End {
         snapshot: Option<LayoutSnapshot>,
         policy: EndPolicy,
+        /// The layout that the last content comes with, and its styles.
+        layout: Option<Laid>,
     },
 }
+
+/// A layout with its styles.
+#[cfg(feature = "app")]
+pub(crate) type Laid = (Box<Layout>, Option<BTreeMap<String, Style>>);
 
 impl Wire {
     /// The member of `message`, as the server sends it.
@@ -84,6 +90,8 @@ impl Wire {
                 ..wire("replace")
             },
             Event::End => Self {
+                layout: message.final_layout.as_deref().cloned(),
+                styles: message.styles.clone(),
                 snapshot: message.final_content.clone(),
                 policy: message.policy.clone(),
                 ..wire("end")
@@ -123,11 +131,14 @@ impl Wire {
     /// What the member asks for, or `INVALID_INPUT` when its members do not belong to its command.
     pub(crate) fn layer(self) -> Result<Layer> {
         let refused = || Error::new("INVALID_INPUT", "The members do not belong to the command.");
-        // A layout and its styles belong to a replace alone.
-        let layout = match (self.command.as_str(), self.layout, self.styles) {
-            ("replace", Some(layout), styles) => Some((layout, styles)),
-            ("replace", None, _) | (_, Some(_), _) | (_, None, Some(_)) => return Err(refused()),
-            (_, None, None) => None,
+        // A layout belongs to a replace, which needs one, and to an end that has a last content. Styles belong to
+        // a layout.
+        let last = self.snapshot.is_some();
+        let layout: Option<Laid> = match (self.command.as_str(), self.layout, self.styles) {
+            ("replace", Some(layout), styles) => Some((Box::new(layout), styles)),
+            ("end", Some(layout), styles) if last => Some((Box::new(layout), styles)),
+            ("start" | "update" | "end", None, None) => None,
+            _ => return Err(refused()),
         };
         match (
             self.command.as_str(),
@@ -138,7 +149,7 @@ impl Wire {
             ("replace", None, Some(snapshot), None) => {
                 let (layout, styles) = layout.ok_or_else(refused)?;
                 Ok(Layer::Replace {
-                    layout: Box::new(layout),
+                    layout,
                     styles,
                     snapshot,
                     alert: self.alert,
@@ -154,6 +165,7 @@ impl Wire {
             ("end", None, snapshot, policy) if self.alert.is_none() => Ok(Layer::End {
                 snapshot,
                 policy: policy.unwrap_or(EndPolicy::Default {}),
+                layout,
             }),
             _ => Err(refused()),
         }

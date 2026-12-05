@@ -31,8 +31,8 @@ pub(super) fn request(
                 "An APNs request needs the application's bundle id, for its topic.",
             )
         })?;
-    // A replace on iOS waits for the engine's part: the content state that carries a layout.
-    if matches!(message.event, Event::Replace { .. }) {
+    // A layout on iOS waits for the engine's part: the content state that carries one.
+    if matches!(message.event, Event::Replace { .. }) || message.final_layout.is_some() {
         return Err(Error::unsupported_feature(
             "A replace of a layout is not pushed to iOS yet.",
         ));

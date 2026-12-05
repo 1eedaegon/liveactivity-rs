@@ -51,6 +51,7 @@ pub struct Message {
     alert: Option<Alert>,
     priority: Priority,
     final_content: Option<LayoutSnapshot>,
+    final_layout: Option<Box<Layout>>,
     policy: Option<EndPolicy>,
     styles: Option<BTreeMap<String, Style>>,
     sent_at: Option<u64>,
@@ -78,6 +79,7 @@ impl Message {
             alert: None,
             priority: Priority::Now,
             final_content: None,
+            final_layout: None,
             policy: None,
             styles: None,
             sent_at: None,
@@ -119,10 +121,20 @@ impl Message {
         )
     }
 
-    /// The styles of a replace's layout, by token.
+    /// The styles of a layout, by token: of a replace's, or of the one that the last content of an end comes
+    /// with.
     pub fn styles(self, styles: BTreeMap<String, Style>) -> Self {
         Self {
             styles: Some(styles),
+            ..self
+        }
+    }
+
+    /// The layout that the last content of an end comes with: one push in place of a replace and an end. On iOS
+    /// a pushed content is whole, so after a replace the last content of an end needs its layout again.
+    pub fn layout(self, layout: Layout) -> Self {
+        Self {
+            final_layout: Some(Box::new(layout)),
             ..self
         }
     }
@@ -187,10 +199,19 @@ impl Message {
                 "The last content and the policy belong to an end.",
             ));
         }
-        if !matches!(self.event, Event::Replace { .. }) && self.styles.is_some() {
+        let ends_with_content = matches!(self.event, Event::End) && self.final_content.is_some();
+        if self.final_layout.is_some() && !ends_with_content {
             return Err(Error::new(
                 "INVALID_INPUT",
-                "The styles belong to a replace.",
+                "A layout comes with the last content of an end.",
+            ));
+        }
+        let has_a_layout =
+            matches!(self.event, Event::Replace { .. }) || self.final_layout.is_some();
+        if self.styles.is_some() && !has_a_layout {
+            return Err(Error::new(
+                "INVALID_INPUT",
+                "The styles belong to the layout of a replace or of an end's last content.",
             ));
         }
         match target {

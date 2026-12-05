@@ -4115,3 +4115,101 @@ fn req_p_010_a_replace_by_push_runs_on_the_device() {
     let later = layer_member(&message).replace("\"command\":\"replace\"", "\"command\":\"morph\"");
     assert_eq!(backend.push_layer(&later), "{}");
 }
+
+#[test]
+fn req_p_010_an_end_by_push_with_the_layout_of_its_last_content() {
+    // REQ-P-010
+    use liveactivity::push::Message;
+    let device = |test: &str, restyles: bool| {
+        let driver = if restyles {
+            MemoryDriver::offering(|offered| {
+                offered.push = true;
+                offered.push_layer = true;
+                offered.style_change = true;
+            })
+        } else {
+            MemoryDriver::offering(|offered| {
+                offered.push = true;
+                offered.push_layer = true;
+            })
+        };
+        let backend = std::sync::Arc::new(LiveUpdateBackend::new(driver.clone()).with_files(
+            liveactivity::android::AndroidFiles::new("Mochi", app_files(test)),
+        ));
+        (backend, driver)
+    };
+    let outcome =
+        |backend: &LiveUpdateBackend<MemoryDriver>, member: String| -> serde_json::Value {
+            serde_json::from_str(&backend.push_layer(&member)).unwrap()
+        };
+    let content = at_the_door("unused", 1, "Thank you");
+    let end = Message::end("ride:7")
+        .snapshot(content.snapshot.clone())
+        .layout(content.layout.clone());
+
+    // The device takes the last content as a replace, draws it, and ends the activity.
+    let (backend, driver) = device("end-with-layout", true);
+    let started = outcome(
+        &backend,
+        layer_member(&Message::start("ignored", ride("ride:7", None))),
+    );
+    let id = started["id"].as_str().unwrap().to_owned();
+    let posts = driver.lock().posts;
+    let ended = outcome(&backend, layer_member(&end));
+    assert_eq!(
+        (ended["command"].as_str(), ended["id"].as_str()),
+        (Some("end"), Some(id.as_str()))
+    );
+    assert!(ended.get("code").is_none(), "{ended}");
+    assert_eq!(driver.lock().posts, posts + 1, "the last content was drawn");
+    let (live, _events) = connect(backend.clone());
+    let listed = block_on(live.list_layout()).unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(
+        (
+            listed[0].id.as_str(),
+            listed[0].state,
+            listed[0].snapshot.revision
+        ),
+        (id.as_str(), ActivityState::Ended, 1)
+    );
+    assert_eq!(
+        listed[0].snapshot.values["ask"],
+        liveactivity::Value::from("Thank you")
+    );
+
+    // A device that keeps the style cannot take that replace: the end answers its refusal, and the activity runs.
+    let (keeping, driver) = device("end-with-layout-kept", false);
+    let started = outcome(
+        &keeping,
+        layer_member(&Message::start("ignored", ride("ride:7", None))),
+    );
+    let id = started["id"].as_str().unwrap().to_owned();
+    let posts = driver.lock().posts;
+    let refused = outcome(&keeping, layer_member(&end));
+    assert_eq!(
+        (refused["command"].as_str(), refused["code"].as_str()),
+        (Some("end"), Some("UNSUPPORTED_FEATURE"))
+    );
+    assert_eq!(driver.lock().posts, posts);
+    let (live, _events) = connect(keeping.clone());
+    let listed = block_on(live.list_layout()).unwrap();
+    assert_eq!(
+        (listed[0].id.as_str(), listed[0].snapshot.revision),
+        (id.as_str(), 0)
+    );
+    assert_ne!(listed[0].state, ActivityState::Ended);
+
+    // Members that do not belong: a layout on an end without a last content, and styles without a layout.
+    let member: serde_json::Value = serde_json::from_str(&layer_member(&end)).unwrap();
+    let mut bare = member.clone();
+    bare.as_object_mut().unwrap().remove("snapshot");
+    assert_eq!(outcome(&keeping, bare.to_string())["code"], "INVALID_INPUT");
+    let mut styled = member.clone();
+    styled.as_object_mut().unwrap().remove("layout");
+    styled["styles"] = serde_json::json!({ "title": { "weight": "bold" } });
+    assert_eq!(
+        outcome(&keeping, styled.to_string())["code"],
+        "INVALID_INPUT"
+    );
+}

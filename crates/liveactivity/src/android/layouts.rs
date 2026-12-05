@@ -395,6 +395,17 @@ impl<D: liveupdate::Driver, S: Store> Layouts<D, S> {
         updates: &liveupdate::LiveUpdate<D>,
         input: LayoutEndInput,
     ) -> Result<LayoutActivityRecord> {
+        self.end_with(updates, input, None)
+    }
+
+    /// Ends the activity. With `layout`, the last content of the end comes with a layout of its own: it is taken
+    /// as a replace, and then the activity ends.
+    pub(crate) fn end_with(
+        &self,
+        updates: &liveupdate::LiveUpdate<D>,
+        input: LayoutEndInput,
+        layout: Option<LayoutReplaceInput>,
+    ) -> Result<LayoutActivityRecord> {
         let _guard = self.guard();
         let (mut entries, records) = self.reconciled(updates)?;
         let entry = entries.get(&input.id).ok_or_else(not_found)?;
@@ -407,11 +418,20 @@ impl<D: liveupdate::Driver, S: Store> Layouts<D, S> {
             .map(|record| record.state);
         let waits = state == Some(liveupdate::ActivityState::Scheduled);
         let live = state.is_some() && !waits;
-        let last = input.snapshot.filter(|_| state.is_some()).map(for_android);
+        let last = input
+            .snapshot
+            .filter(|_| state.is_some())
+            .map(for_android)
+            .map(|snapshot| Content {
+                replace: layout
+                    .as_ref()
+                    .map(|replace| Replaced::of(replace, &snapshot)),
+                snapshot,
+            });
         // The final content is checked before the device is asked, so that a request that is wrong everywhere is
         // not answered as one this device cannot serve; also that of an activity that waits, which is not sent.
-        if let Some(snapshot) = &last {
-            fits(&entry.shows(), &input.id, snapshot)?;
+        if let Some(content) = &last {
+            takes(entry, &input.id, content)?;
         }
         let last = last.filter(|_| live);
         // liveupdate refuses a delayed end where the device offers none. Asked here first, the refusal comes
@@ -422,11 +442,7 @@ impl<D: liveupdate::Driver, S: Store> Layouts<D, S> {
                 "This device removes an ended activity at once",
             ));
         }
-        if let Some(snapshot) = last {
-            let content = Content {
-                snapshot,
-                replace: None,
-            };
+        if let Some(content) = last {
             self.replace(updates, &mut entries, &records, &input.id, content, None)?;
         }
         // An activity that waits has no last content to keep until a time: any policy ends it, on any device.
@@ -559,21 +575,13 @@ impl<D: liveupdate::Driver, S: Store> Layouts<D, S> {
         alert: Option<&Alert>,
     ) -> Result<liveupdate::ActivityRecord> {
         let entry = entries.get(id).ok_or_else(not_found)?;
+        takes(entry, id, &content)?;
         let Content { snapshot, replace } = content;
         // What the activity shows once the content is taken: the layout of this replace, or the one it shows.
         let shows = match &replace {
             Some(replaced) => replaced.shown_by(&entry.origin),
             None => entry.shows(),
         };
-        match &replace {
-            // The service checked a replace as the content of a start. What is left is the start's own word on
-            // a public version.
-            Some(_) if !entry.origin.takes_public_version_of(&snapshot) => {
-                return Err(Error::invalid());
-            }
-            Some(_) => {}
-            None => fits(&shows, id, &snapshot)?,
-        }
         let current = records
             .iter()
             .find(|record| record.id == id && running(record))
@@ -954,6 +962,19 @@ fn placement(input: &LayoutStartInput) -> liveupdate::Placement {
     match input.android.as_ref().and_then(|android| android.placement) {
         Some(AndroidPlacement::Foreground) => liveupdate::Placement::Foreground,
         _ => liveupdate::Placement::Tagged,
+    }
+}
+
+/// Checks `content` as content of the activity of `entry`. An update's is checked against what the activity shows.
+/// A replace was checked as the content of a start by the service: what is left is the start's own word on a
+/// public version.
+fn takes(entry: &Entry, id: &str, content: &Content) -> Result<()> {
+    match &content.replace {
+        Some(_) if !entry.origin.takes_public_version_of(&content.snapshot) => {
+            Err(Error::invalid())
+        }
+        Some(_) => Ok(()),
+        None => fits(&entry.shows(), id, &content.snapshot),
     }
 }
 

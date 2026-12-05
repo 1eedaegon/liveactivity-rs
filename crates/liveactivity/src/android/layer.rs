@@ -95,18 +95,34 @@ impl<D: Driver + 'static> LiveUpdateBackend<D> {
                 };
                 Ok(layouts.replace_layout(&self.engine, input)?.id)
             }
-            Layer::End { snapshot, policy } => {
+            Layer::End {
+                snapshot,
+                policy,
+                layout,
+            } => {
                 let input = LayoutEndInput {
                     id: key.clone(),
                     policy,
                     snapshot,
                 };
                 input.validate()?;
+                // A last content that comes with its layout is a replace, checked as one, and then the end.
+                let replace = match (layout, &input.snapshot) {
+                    (Some((layout, styles)), Some(last)) => {
+                        let replace = LayoutReplaceInput {
+                            styles,
+                            ..LayoutReplaceInput::new(key.clone(), *layout, last.clone())
+                        };
+                        replace.validate()?;
+                        Some(replace)
+                    }
+                    _ => None,
+                };
                 let input = LayoutEndInput {
                     id: live()?,
                     ..input
                 };
-                Ok(layouts.end(&self.engine, input)?.id)
+                Ok(layouts.end_with(&self.engine, input, replace)?.id)
             }
         }
     }

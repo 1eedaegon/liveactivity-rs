@@ -64,7 +64,8 @@ Android, from the application and from a server, and goes on updating values alo
    with values and `replace` with a layout and its values, and nothing below the value asks which it meant.
 6. **A server.** `push::Message::replace(key, layout, snapshot)`, with `.styles(..)` and what an update's message
    takes. To an FCM target the device runs `replace_layout` by the key. To an APNs target the `content-state`
-   carries the layout.
+   carries the layout. The last content of an end comes with its layout the same way, by `.layout(..)` on the
+   end's message.
 
 ## Requirements
 
@@ -76,14 +77,14 @@ engine's:
 | REQ-C-015 | `replace_layout` is a command of the contract: `LiveActivity::replace_layout`, `LayoutReplaceInput::new(id, layout, snapshot)` with `styles` and `alert`, and `parse_request("replace_layout", json)`, which refuses a member it does not know. It is checked before the backend as the content of a start; `PAYLOAD_TOO_LARGE` over the weight. A backend without the command answers `UNSUPPORTED_FEATURE`, which is the interface's default. `update_layout` with a `layout` stays `INVALID_INPUT`. The lifecycle is an update's: a higher revision replaces the layout and the values; a lower one is `STALE_REVISION`; the same revision with the same layout, styles and values answers the record and with other content is `CONFLICT`; an unknown or ended id is `NOT_FOUND`, a template's too. After it an update and the last content of an end keep the keys and types of the replace's values. The start's request again still answers the running activity. |
 | REQ-C-016 | `LayoutActivity::replace` takes a function from the id and the next revision to a `LayoutReplaceInput`, keeps the revision of the record, runs in the value's turn, and reads the list again when the backend answers `NOT_FOUND`, `STALE_REVISION` or `CONFLICT`, as `update` does. An input that names another id or revision is `INVALID_INPUT`. |
 | REQ-A-041 | On Android the store keeps the layout an activity shows, also across a start of the process, and a replace and every later update project it with the device's projection. A replace whose projection takes another notification style than the activity shows is `UNSUPPORTED_FEATURE` on a device without `style_change`, and changes nothing. A tap on a control of a layout that was replaced still comes as an event, for the last 32 action ids, as a tap on an Android content that was replaced does. |
-| REQ-P-010 | `Message::replace(key, layout, snapshot)` is checked as the device checks the command. Its request to an FCM target is the layer's member within 4096 bytes, and the device runs `replace_layout` by the key and reports it as a push of an update is reported (`Event::Pushed`, `Event::Updated`). An application built before the command passes over the message, as over any member it does not know. |
+| REQ-P-010 | `Message::replace(key, layout, snapshot)` is checked as the device checks the command. Its request to an FCM target is the layer's member within 4096 bytes, and the device runs `replace_layout` by the key and reports it as a push of an update is reported (`Event::Pushed`, `Event::Updated`). An application built before the command passes over the message, as over any member it does not know. The last content of an end may come with its layout, `Message::end(key).snapshot(last).layout(layout)`: the device takes it as a replace and then ends, and where it cannot take the replace the activity runs on. |
 
 With activitykit's part, planned:
 
 | Id | Requirement |
 | --- | --- |
 | REQ-I-020 | On iOS a replace draws the new layout on the Lock Screen, in the Dynamic Island and in the small family, with its url, keyline and background, and an update after it draws that layout with the new values, also after the application started again. The attributes and the content together are checked against 4096 bytes (`PAYLOAD_TOO_LARGE`). |
-| REQ-P-011 | A replace's request to an APNs target is an `update` whose `content-state` carries the layout and the styles, within 4096 bytes. |
+| REQ-P-011 | A replace's request to an APNs target is an `update` whose `content-state` carries the layout and the styles, within 4096 bytes, and so does the `content-state` of an end whose last content comes with its layout. |
 
 ## Decisions
 
@@ -104,10 +105,9 @@ With activitykit's part, planned:
   notification is not drawn in the old style with less.
 - **On iOS a pushed content is whole.** iOS replaces the content state with a push's and runs no code of the
   application, so nothing on the device can add the layout back. After a replace, whoever made it, every push to
-  that activity that brings content is a `Message::replace` with the layout it shows: a `Message::update` would
-  draw the start's layout with the new values, and so would the last content of a `Message::end`. A last content
-  after a replace is therefore two pushes, a replace with it and then an end without content. A server keeps the
-  layout beside the revision, and an application that replaces a layout its server pushes to tells its server.
+  that activity that brings content brings the layout it shows: a `Message::update` would draw the start's layout
+  with the new values, so it is a `Message::replace`, and the last content of an end comes with its layout,
+  `Message::end(key).snapshot(last).layout(layout)`, in one push. A server keeps the layout beside the revision, and an application that replaces a layout its server pushes to tells its server.
   On Android a `Message::update` keeps the layout: the device has it.
 - **Every content after a replace weighs the layout.** On iOS the layout is in each later content state, the
   application's own updates included, where the engine adds it: the room that a replace has is the room of every
@@ -158,5 +158,8 @@ To build:
 - **A node that draws one of several subtrees by a value.** `if` and `unless` do it with a value for each.
 - **A server's value that remembers what an activity shows.** The module has no state and no storage; the layout
   is kept where the server keeps the revision.
-- **An end with a layout.** Its last content is checked against the layout the activity shows.
+- **An end with a layout in the application's own command.** `end_layout` takes none: its last content is
+  checked against the layout the activity shows, which both platforms have. An application that ends with
+  another layout replaces and then ends. A server's end is one push, since on iOS a second push may come late or
+  not at all.
 - **Template activities.** A template has no layout to replace.

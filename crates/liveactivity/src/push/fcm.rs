@@ -108,7 +108,16 @@ fn check(message: &Message) -> Result<()> {
                 policy: message.policy.clone().unwrap_or(EndPolicy::Default {}),
                 snapshot: message.final_content.clone(),
             }
-            .validate()
+            .validate()?;
+            // A last content that comes with its layout is checked as a replace.
+            match (&message.final_layout, &message.final_content) {
+                (Some(layout), Some(last)) => LayoutReplaceInput {
+                    styles: message.styles.clone(),
+                    ..LayoutReplaceInput::new(message.key.clone(), (**layout).clone(), last.clone())
+                }
+                .validate(),
+                _ => Ok(()),
+            }
         }
     }
 }

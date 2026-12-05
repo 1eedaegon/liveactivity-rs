@@ -1185,8 +1185,16 @@ update, which is what the AAR's event store takes; a member whose layout or styl
 (REQ-A-038, REQ-A-039). An application built before the command reads no message of its version in the member and
 does nothing.
 
-Evidence: `push::req_p_010_a_replace_to_an_fcm_target` and
-`exchange::req_p_010_a_replace_by_push_runs_on_the_device`.
+The last content of an end may come with its layout, `Message::end(key).snapshot(last).layout(layout)`, with
+`.styles(..)`: one push in place of a replace and an end. It is checked as a replace with that content. A layout
+on a message that is no end with a last content is `INVALID_INPUT`, and so are styles without a layout to belong
+to. The layer's member of the end carries the layout, and the device takes the last content as a replace and then
+ends the activity; where it cannot take the replace, it answers the replace's refusal and the activity runs on.
+
+Evidence: `push::req_p_010_a_replace_to_an_fcm_target`,
+`push::req_p_010_an_end_carries_the_layout_of_its_last_content`,
+`exchange::req_p_010_a_replace_by_push_runs_on_the_device` and
+`exchange::req_p_010_an_end_by_push_with_the_layout_of_its_last_content`.
 
 ## REQ-P-008 No web handler, no environment
 

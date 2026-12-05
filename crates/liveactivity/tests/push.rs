@@ -741,3 +741,86 @@ fn req_p_010_a_replace_to_an_fcm_target() {
 fn plain_layout() -> Layout {
     Layout::new(vstack([text(Bound::key("ask"))]))
 }
+
+#[test]
+fn req_p_010_an_end_carries_the_layout_of_its_last_content() {
+    // REQ-P-010
+    use liveactivity::Style;
+    let last = LayoutSnapshot::new(5, values(json!({ "ask": "Thank you" })));
+    let end = Message::end("delivery:7")
+        .snapshot(last.clone())
+        .layout(plain_layout())
+        .policy(EndPolicy::After { at: SENT_AT });
+    // The layer's member of the end carries the layout beside the last content.
+    assert_eq!(
+        layer(&end.request(&fcm(), &android()).unwrap()),
+        json!({ "v": 1, "command": "end", "activityKey": "delivery:7",
+            "layout": serde_json::to_value(plain_layout()).unwrap(),
+            "snapshot": { "revision": 5, "values": { "ask": "Thank you" } },
+            "policy": { "kind": "after", "at": SENT_AT } })
+    );
+    // And its styles, where the nodes name some.
+    let styled = Layout::new(vstack([text(Bound::key("ask")).style("title")]));
+    let styles: BTreeMap<String, Style> =
+        serde_json::from_value(json!({ "title": { "weight": "bold" } })).unwrap();
+    let with_styles = Message::end("delivery:7")
+        .snapshot(last.clone())
+        .layout(styled.clone())
+        .styles(styles.clone());
+    assert_eq!(
+        layer(&with_styles.request(&fcm(), &android()).unwrap())["styles"],
+        json!({ "title": { "weight": "bold" } })
+    );
+
+    let code = |message: Message| message.request(&fcm(), &android()).unwrap_err().code;
+    // Checked as a replace with the last content: a reference without its value, a style that is not there.
+    assert_eq!(
+        code(
+            Message::end("delivery:7")
+                .snapshot(snapshot(5))
+                .layout(plain_layout())
+        ),
+        "INVALID_INPUT"
+    );
+    assert_eq!(
+        code(
+            Message::end("delivery:7")
+                .snapshot(last.clone())
+                .layout(styled)
+        ),
+        "INVALID_INPUT"
+    );
+    // A layout belongs to an end that has a last content, and to no other message.
+    assert_eq!(
+        code(Message::end("delivery:7").layout(plain_layout())),
+        "INVALID_INPUT"
+    );
+    assert_eq!(
+        code(Message::update("delivery:7", last.clone()).layout(plain_layout())),
+        "INVALID_INPUT"
+    );
+    assert_eq!(
+        code(Message::replace("delivery:7", plain_layout(), last.clone()).layout(plain_layout())),
+        "INVALID_INPUT"
+    );
+    // Styles need a layout to belong to.
+    assert_eq!(
+        code(
+            Message::end("delivery:7")
+                .snapshot(last.clone())
+                .styles(styles)
+        ),
+        "INVALID_INPUT"
+    );
+    // An end with its last content alone is as before.
+    assert!(
+        layer(
+            &Message::end("delivery:7")
+                .snapshot(last)
+                .request(&fcm(), &android())
+                .unwrap()
+        )
+        .get("layout")
+        .is_none()
+    );
+}

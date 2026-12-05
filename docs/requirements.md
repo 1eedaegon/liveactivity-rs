@@ -98,11 +98,13 @@ activitykit does not know are taken; an unknown member, a `null`, a request that
 and a request under another command's name are refused.
 
 The request fixtures of the activitykit version this crate builds with get the same verdict here, except where
-this crate's contract takes a member that activitykit's does not. Each valid one also reads by serde alone into
+this crate's contract takes a member that activitykit's does not. A replace is one command of its own here
+(REQ-C-015): what the engine writes as an `update_layout` with a `layout` gets its verdict as this crate's
+`replace_layout`, and is `INVALID_INPUT` under this crate's `update_layout`. Each valid one also reads by serde alone into
 this crate's typed requests, passes their check, and weighs written back what the fixture states; an end is
 written as it was read.
 
-A name that is none of the six commands takes no request, not that of the command it resembles, and a start of
+A name that is none of the seven commands takes no request, not that of the command it resembles, and a start of
 contract v1 is no start of a layout, nor the other way round.
 
 Evidence: `layout::tests::req_c_005_a_request_is_read_strictly_in_this_crates_types`,
@@ -292,16 +294,20 @@ update's `id`, `snapshot` and optional `alert` with a `layout` and optional `sty
   `STALE_REVISION`. The same revision with the same layout, styles and values answers the record, and with other
   content is `CONFLICT`. An unknown or ended id is `NOT_FOUND`, and so is the id of a template activity.
 - **What the activity shows.** After a replace, an update and the last content of an end keep the keys and the
-  types of the replace's values and are checked against its layout and styles.
+  types of the replace's values and are checked against its layout and styles. `LayoutStartInput::replaced_by`
+  gives the start as the activity is after a replace, for `validate_update` and `validate_end` of the requests
+  after it, as activitykit's `replaced_by` does for its own contract.
 - **The start stays the activity's own.** The same start again answers the running activity whatever it shows, and
   the key, the fallback and the options of the start do not change.
 - **A backend without the command** answers `UNSUPPORTED_FEATURE`, which is the default of
   `LiveActivityBackend::replace_layout`. The capabilities gain no member.
 
 Evidence: `contract::req_c_015_replace_layout_is_a_command_of_the_contract`,
-`contract::req_c_015_a_replace_is_checked_as_the_content_of_a_start` and
+`contract::req_c_015_a_replace_is_checked_as_the_content_of_a_start`,
+`contract::req_c_015_the_requests_after_a_replace_are_checked_against_it` and
 `exchange::req_c_015_a_backend_without_the_command_answers_unsupported_feature`; the lifecycle on a backend is
-REQ-A-041's.
+REQ-A-041's and REQ-I-020's. The engine's own fixtures of a replace, which it writes as an `update_layout` with a
+`layout`, get the engine's verdict here as `replace_layout` (REQ-C-005).
 
 ## REQ-C-016 A layout's value replaces
 

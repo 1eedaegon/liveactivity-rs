@@ -2,8 +2,8 @@
 
 use super::{Application, Event, Message, Platform, Priority, Request, Target};
 use crate::{
-    EndPolicy, Error, LayoutEndInput, LayoutPush, LayoutSnapshot, LayoutUpdateInput, Result,
-    Validate, layout::kit_layout,
+    EndPolicy, Error, LayoutEndInput, LayoutPush, LayoutReplaceInput, LayoutSnapshot,
+    LayoutUpdateInput, Result, Validate, layout::kit_layout,
 };
 use activitykit::{
     Values,
@@ -31,20 +31,18 @@ pub(super) fn request(
                 "An APNs request needs the application's bundle id, for its topic.",
             )
         })?;
-    // A layout on iOS waits for the engine's part: the content state that carries one.
-    if matches!(message.event, Event::Replace { .. }) || message.final_layout.is_some() {
-        return Err(Error::unsupported_feature(
-            "A replace of a layout is not pushed to iOS yet.",
-        ));
-    }
     let mut headers = vec![("apns-push-type", PUSH_TYPE.to_owned())];
     let path = match (target, &message.event) {
         (Target::ApnsPushToStart { token }, Event::Start { .. })
-        | (Target::ApnsActivity { token }, Event::Update(_) | Event::End) => {
+        | (Target::ApnsActivity { token }, Event::Update(_) | Event::Replace { .. } | Event::End) =>
+        {
             headers.push(("apns-topic", topic(bundle)));
             format!("/3/device/{}", hex_token(token)?)
         }
-        (Target::ApnsChannel { channel }, Event::Update(_) | Event::End) => {
+        (
+            Target::ApnsChannel { channel },
+            Event::Update(_) | Event::Replace { .. } | Event::End,
+        ) => {
             let channel = ChannelId::new(channel.clone())?;
             headers.push(("apns-channel-id", channel.as_str().to_owned()));
             format!("/4/broadcasts/apps/{bundle}")
@@ -52,7 +50,7 @@ pub(super) fn request(
         _ => {
             return Err(Error::new(
                 "INVALID_INPUT",
-                "A start goes to the push-to-start token, an update or an end to an activity's token or a channel.",
+                "A start goes to the push-to-start token, an update, a replace or an end to an activity's token or a channel.",
             ));
         }
     };
@@ -112,11 +110,25 @@ fn payload(message: &Message) -> Result<Payload> {
                 snapshot,
             )
         }
-        // Refused before the payload is asked for: see `request`.
-        Event::Replace { .. } => {
-            return Err(Error::unsupported_feature(
-                "A replace of a layout is not pushed to iOS yet.",
-            ));
+        // A replace is an update whose content state carries the layout and its styles: iOS replaces the content
+        // whole, so the layout travels with every content after it.
+        Event::Replace { layout, snapshot } => {
+            let replace = LayoutReplaceInput {
+                styles: message.styles.clone(),
+                alert: message.alert.clone(),
+                ..LayoutReplaceInput::new(
+                    message.key.clone(),
+                    (**layout).clone(),
+                    (**snapshot).clone(),
+                )
+            };
+            replace.validate()?;
+            content(
+                Payload::update(Values::from(snapshot.values.clone()))
+                    .revision(snapshot.revision)
+                    .layout(kit_layout(replace.layout, replace.styles)),
+                snapshot,
+            )
         }
         Event::End => {
             let policy = message.policy.clone().unwrap_or(EndPolicy::Default {});
@@ -126,13 +138,21 @@ fn payload(message: &Message) -> Result<Payload> {
                 snapshot: message.final_content.clone(),
             };
             end.validate()?;
-            let ended = match &message.final_content {
-                Some(snapshot) => content(
+            let ended = match (&message.final_content, &message.final_layout) {
+                // The last content with its layout: after a replace iOS needs the layout again. The payload checks
+                // the layout with the values when it is written, as it checks a replace.
+                (Some(snapshot), Some(layout)) => content(
+                    Payload::end_with(Values::from(snapshot.values.clone()))
+                        .revision(snapshot.revision)
+                        .layout(kit_layout((**layout).clone(), message.styles.clone())),
+                    snapshot,
+                ),
+                (Some(snapshot), None) => content(
                     Payload::end_with(Values::from(snapshot.values.clone()))
                         .revision(snapshot.revision),
                     snapshot,
                 ),
-                None => Payload::end(),
+                (None, _) => Payload::end(),
             };
             match policy {
                 EndPolicy::Immediate {} => {

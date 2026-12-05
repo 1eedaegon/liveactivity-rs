@@ -824,3 +824,204 @@ fn req_p_010_an_end_carries_the_layout_of_its_last_content() {
         .is_none()
     );
 }
+
+/// A replace's layout with a style of its own, as this crate has it and as activitykit has it.
+fn styled_replace() -> (
+    Layout,
+    BTreeMap<String, liveactivity::Style>,
+    liveactivity::activitykit::Layout,
+) {
+    let regions = Layout::new(vstack([
+        text("At the door").style("title"),
+        text(Bound::key("ask")),
+    ]));
+    let styles: BTreeMap<String, liveactivity::Style> =
+        serde_json::from_value(json!({ "title": { "weight": "bold" } })).unwrap();
+    let kit = liveactivity::activitykit::Layout::new(vstack([
+        text("At the door").style("title"),
+        text(Bound::key("ask")),
+    ]))
+    .style("title", styles["title"].clone());
+    (regions, styles, kit)
+}
+
+#[test]
+fn req_p_011_a_replace_to_an_apns_target() {
+    // REQ-P-011
+    use liveactivity::activitykit::{Values, push::Payload};
+    let app = application();
+    let (regions, styles, kit) = styled_replace();
+    let asked = LayoutSnapshot::new(4, values(json!({ "ask": "Rate the delivery" })));
+    let replace = Message::replace("delivery:7", regions.clone(), asked.clone())
+        .styles(styles.clone())
+        .alert(Alert::new("Delivery", "At the door"))
+        .sent_at(SENT_AT);
+
+    // To the activity's token it is an update whose content state carries the layout and the styles.
+    let request = replace.request(&activity(), &app).unwrap();
+    assert_eq!(request.platform, Platform::Apns);
+    assert_eq!(request.path, format!("/3/device/{TOKEN}"));
+    let aps = &body(&request)["aps"];
+    assert_eq!(aps["event"], "update");
+    assert_eq!(aps["content-state"]["revision"], 4);
+    assert_eq!(
+        aps["content-state"]["values"],
+        json!({ "ask": "Rate the delivery" })
+    );
+    assert_eq!(
+        aps["content-state"]["layout"],
+        serde_json::to_value(&regions).unwrap()
+    );
+    assert_eq!(
+        aps["content-state"]["styles"],
+        json!({ "title": { "weight": "bold" } })
+    );
+    assert_eq!(aps["alert"]["title"], "Delivery");
+    // The body is what activitykit writes for the same push.
+    let written = Payload::update(Values::from(asked.values.clone()))
+        .revision(4)
+        .layout(kit.clone())
+        .alert(liveactivity::activitykit::Alert::new(
+            "Delivery",
+            "At the door",
+        ))
+        .sent_at(UNIX_EPOCH + Duration::from_millis(SENT_AT))
+        .to_value()
+        .unwrap();
+    assert_eq!(body(&request), written);
+
+    // To a channel as well, and never to the push-to-start token.
+    let channel = Target::ApnsChannel {
+        channel: "dHJhdmVsLWNoYW5uZWwtMDE=".into(),
+    };
+    let broadcast = replace.request(&channel, &app).unwrap();
+    assert_eq!(
+        body(&broadcast)["aps"]["content-state"]["layout"],
+        aps["content-state"]["layout"]
+    );
+    let push_to_start = Target::ApnsPushToStart {
+        token: TOKEN.into(),
+    };
+    assert_eq!(
+        replace.request(&push_to_start, &app).unwrap_err().code,
+        "INVALID_INPUT"
+    );
+
+    // Checked as the command, and held by APNs's 4096 bytes for the whole payload.
+    let code = |message: Message| message.request(&activity(), &app).unwrap_err().code;
+    assert_eq!(
+        code(Message::replace(
+            "delivery:7",
+            regions.clone(),
+            asked.clone()
+        )),
+        "INVALID_INPUT",
+        "a style that the replace does not bring"
+    );
+    assert_eq!(
+        code(Message::replace("delivery:7", plain_layout(), snapshot(4))),
+        "INVALID_INPUT",
+        "a reference without its value"
+    );
+    // What this crate's contract refuses beside the engine's: the value key that marks a template's activity.
+    let marked = LayoutSnapshot::new(
+        4,
+        values(json!({ "ask": "Rate", "liveActivityTemplate": true })),
+    );
+    assert_eq!(
+        code(Message::replace(
+            "delivery:7",
+            plain_layout(),
+            marked.clone()
+        )),
+        "INVALID_INPUT"
+    );
+    assert_eq!(
+        code(
+            Message::end("delivery:7")
+                .snapshot(marked)
+                .layout(plain_layout())
+        ),
+        "INVALID_INPUT"
+    );
+    let quotes = "\"".repeat(800);
+    let long = LayoutSnapshot::new(
+        4,
+        values(json!({ "ask": quotes, "more": quotes, "still": quotes })),
+    );
+    assert_eq!(
+        code(Message::replace("delivery:7", plain_layout(), long)),
+        "PAYLOAD_TOO_LARGE"
+    );
+    // An update's push carries no layout, as before: after a replace it would show the start's.
+    let update = Message::update("delivery:7", asked.clone())
+        .request(&activity(), &app)
+        .unwrap();
+    assert!(
+        body(&update)["aps"]["content-state"]
+            .get("layout")
+            .is_none()
+    );
+}
+
+#[test]
+fn req_p_011_an_end_carries_its_layout_to_apns() {
+    // REQ-P-011
+    use liveactivity::activitykit::{Values, push::Payload};
+    let app = application();
+    let (regions, styles, kit) = styled_replace();
+    let last = LayoutSnapshot::new(5, values(json!({ "ask": "Thank you" })));
+    let after = SENT_AT + 600_000;
+    let end = Message::end("delivery:7")
+        .snapshot(last.clone())
+        .layout(regions.clone())
+        .styles(styles)
+        .policy(EndPolicy::After { at: after })
+        .sent_at(SENT_AT);
+    let request = end.request(&activity(), &app).unwrap();
+    let aps = &body(&request)["aps"];
+    assert_eq!(aps["event"], "end");
+    assert_eq!(aps["content-state"]["revision"], 5);
+    assert_eq!(
+        aps["content-state"]["layout"],
+        serde_json::to_value(&regions).unwrap()
+    );
+    assert_eq!(
+        aps["content-state"]["styles"],
+        json!({ "title": { "weight": "bold" } })
+    );
+    assert_eq!(aps["dismissal-date"], after / 1000);
+    let written = Payload::end_with(Values::from(last.values.clone()))
+        .revision(5)
+        .layout(kit)
+        .dismiss_at(UNIX_EPOCH + Duration::from_millis(after))
+        .sent_at(UNIX_EPOCH + Duration::from_millis(SENT_AT))
+        .to_value()
+        .unwrap();
+    assert_eq!(body(&request), written);
+
+    // The last content is checked against the layout it comes with.
+    assert_eq!(
+        Message::end("delivery:7")
+            .snapshot(snapshot(5))
+            .layout(plain_layout())
+            .request(&activity(), &app)
+            .unwrap_err()
+            .code,
+        "INVALID_INPUT"
+    );
+    // An end with its last content alone carries none, as before, and one without content takes none.
+    let plain = Message::end("delivery:7")
+        .snapshot(last.clone())
+        .request(&activity(), &app)
+        .unwrap();
+    assert!(body(&plain)["aps"]["content-state"].get("layout").is_none());
+    assert_eq!(
+        Message::end("delivery:7")
+            .layout(regions)
+            .request(&activity(), &app)
+            .unwrap_err()
+            .code,
+        "INVALID_INPUT"
+    );
+}

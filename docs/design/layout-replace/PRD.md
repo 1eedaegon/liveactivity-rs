@@ -79,7 +79,7 @@ engine's:
 | REQ-A-041 | On Android the store keeps the layout an activity shows, also across a start of the process, and a replace and every later update project it with the device's projection. A replace whose projection takes another notification style than the activity shows is `UNSUPPORTED_FEATURE` on a device without `style_change`, and changes nothing. A tap on a control of a layout that was replaced still comes as an event, for the last 32 action ids, as a tap on an Android content that was replaced does. |
 | REQ-P-010 | `Message::replace(key, layout, snapshot)` is checked as the device checks the command. Its request to an FCM target is the layer's member within 4096 bytes, and the device runs `replace_layout` by the key and reports it as a push of an update is reported (`Event::Pushed`, `Event::Updated`). An application built before the command passes over the message, as over any member it does not know. The last content of an end may come with its layout, `Message::end(key).snapshot(last).layout(layout)`: the device takes it as a replace and then ends, and where it cannot take the replace the activity runs on. |
 
-With activitykit's part, planned:
+With activitykit 1.1.0:
 
 | Id | Requirement |
 | --- | --- |
@@ -131,7 +131,9 @@ With activitykit's part, planned:
 
 - The content state carries `layout` and `styles` as members of its own, beside `revision`, `values`, `staleAt`
   and `timestamp`, in the shapes a start has. A widget passes over a member it does not know.
-- The command is `replace_layout { id, layout, styles?, snapshot, alert? }`.
+- This crate's command is `replace_layout { id, layout, styles?, snapshot, alert? }`. The engine's own contract
+  has no second command: there a replace is `update_layout` with a `layout` and `styles`, and this crate hands it
+  such an update (`Update::layout`). `update_layout` of this crate goes on refusing a layout.
 - The engine adds the layout that an activity shows to each of the application's own later updates and to an end
   with content. The equality of two contents includes the layout, or a replace would be dropped as a repeat.
 - It comes as activitykit 1.1.0, measured first.
@@ -160,11 +162,15 @@ By pushes through APNs's sandbox to an iPhone XS with iOS 18.7:
 
 ## Built by activitykit, as 1.1.0
 
-- `replace_layout` beside `update_layout` in the Rust contract, the bridge and the Swift lifecycle, with the check
-  of a start's content and the lifecycle of REQ-C-015.
-- The layout and the styles as optional members of the content state; the widget draws them before the
-  attributes'; an update or an end with content after a replace carries the shown layout again.
-- A layout in the APNs payload of an update and of an end with content.
+- `Update::layout(layout)`: an application's replace. A `Layout` of the engine holds its styles.
+- `Payload::update(values).layout(layout)` and `Payload::end_with(values).layout(layout)`: a server's pushes, the
+  layout and its styles in the `content-state`. A start, and an end without values, refuse a layout.
+- The content state carries `layout` and `styles` beside `revision`, `values`, `staleAt` and `timestamp`. The widget
+  draws them before the attributes', and the engine carries the layout shown into each later update and into an
+  end with content. Equality of two contents includes the layout.
+- A replace is checked as a start, with the weight of its layout, styles and values. The Swift layer checks an
+  update's or an end's encoded content alone against 3900 bytes, and a start's attributes and content together
+  against 4096 as before.
 
 ## Not in this change
 

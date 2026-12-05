@@ -634,6 +634,19 @@ impl LayoutStartInput {
     pub fn validate_end(&self, end: &LayoutEndInput) -> Result<()> {
         Ok(self.wire().validate_end(&end.wire())?)
     }
+
+    /// This start as the activity is after `replace`: the layout, the styles and the values of the replace, under
+    /// the start's own key, fallback and options. The requests after a replace are checked against it, with
+    /// [`validate_update`](Self::validate_update) and [`validate_end`](Self::validate_end).
+    #[must_use]
+    pub fn replaced_by(&self, replace: &LayoutReplaceInput) -> Self {
+        Self {
+            layout: replace.layout.clone(),
+            styles: replace.styles.clone(),
+            snapshot: replace.snapshot.clone(),
+            ..self.clone()
+        }
+    }
 }
 
 impl LayoutUpdateInput {

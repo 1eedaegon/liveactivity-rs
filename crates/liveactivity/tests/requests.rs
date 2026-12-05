@@ -328,13 +328,16 @@ fn req_c_005_a_request_is_read_under_its_own_command_and_under_no_other_name() {
     // The two contracts do not mix: a start of one is no start of the other.
     assert_eq!(validate_request("start", layout()), refused());
     assert_eq!(validate_request("start_layout", progress()), refused());
-    // A name that is none of the six commands takes no request, not that of the command it resembles.
+    // A name that is none of the seven commands takes no request, not that of the command it resembles.
     for command in [
         "start ",
         "Start",
         "startLayout",
         "start_layout ",
         "list_layout",
+        "replace",
+        "replaceLayout",
+        "replace_layouts",
         "endAll",
         "",
     ] {

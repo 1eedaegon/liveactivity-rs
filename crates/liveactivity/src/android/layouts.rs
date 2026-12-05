@@ -80,14 +80,13 @@ impl Replaced {
     }
 
     /// The start `origin` showing this replace: its own key, fallback and options, with the layout, the styles
-    /// and the values of the replace.
+    /// and the values of the replace, as [`LayoutStartInput::replaced_by`] gives it.
     fn shown_by(&self, origin: &LayoutStartInput) -> LayoutStartInput {
-        LayoutStartInput {
-            layout: self.layout.clone(),
+        let replace = LayoutReplaceInput {
             styles: self.styles.clone(),
-            snapshot: self.snapshot.clone(),
-            ..origin.clone()
-        }
+            ..LayoutReplaceInput::new(String::new(), self.layout.clone(), self.snapshot.clone())
+        };
+        origin.replaced_by(&replace)
     }
 }
 

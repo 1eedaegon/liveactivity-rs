@@ -362,6 +362,10 @@ wakes the app in the background reaches it only once the kit exists.
   off. No notification permission is needed.
 - **Ending again.** The backend keeps the handles of the last 64 activities it ended in this launch,
   so ending one again still answers its record after the system stops listing it.
+- **A replaced layout is in the content.** `replace_layout` sends the new layout with the values,
+  since ActivityKit keeps the start's layout for the activity's life. A widget extension built
+  from activitykit before 1.1.0 does not read it and draws the start's layout with the new values:
+  point the package reference at the new version (step 3) and build the extension again.
 - **Templates and layouts share keys.** A template and a layout activity cannot run under the same
   `activityKey`: the second start answers `CONFLICT`.
 

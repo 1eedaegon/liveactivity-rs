@@ -469,6 +469,18 @@ beside its layout stays: the key, the fallback, the options of each platform and
 pushes. The same start again still answers the running activity, whatever it shows now. A record
 names in `degradedFeatures` what the platform left out of the layout it shows.
 
+On iOS the new layout travels in the content state: ActivityKit never changes the attributes of a
+running activity, where the start's layout stays. The widget draws the content's layout where it
+has one, and the engine carries the layout shown into each later update and into an end with
+content, so an update goes on sending values. The card takes the new layout's height, and the
+change is drawn as any update is. The content of a replace, of each update after it and of an end
+with content is checked with its layout against 3900 bytes (`PAYLOAD_TOO_LARGE`), whatever the
+start weighed: ActivityKit counts the content alone, and drops a larger one without an error. A
+widget extension built from activitykit before 1.1.0 passes over the content's layout and draws the
+start's with the new values: build the extension again with the crate. A server's push is the whole
+content on iOS, so after a replace each push that brings content brings the layout again
+([docs/server-push.md](server-push.md#3-the-server-makes-a-message)).
+
 On Android the notification's style follows from the layout. A replace whose layout projects to
 another style than the activity shows needs a device that changes styles
 (`capabilities().androidPresentation.styleChange`); elsewhere it is `UNSUPPORTED_FEATURE` and the
@@ -1262,13 +1274,18 @@ weight(object)  = 2 + sum over the members of (UTF-8 byte length of key + 3 + we
 ```
 
 At start, `weight(layout) + weight(styles) + weight(snapshot.values)` is at most 3584; a request
-without `styles` counts 2 for them. In an update `weight(values)` alone is at most 3584, and the sum
-with the layout and the styles of the start is checked again. Over the limit the request is
-`PAYLOAD_TOO_LARGE`. The weight is checked last: a request that also breaks another rule is
-`INVALID_INPUT`. `liveactivity::weight` computes it.
+without `styles` counts 2 for them. A replace weighs its own layout, styles and values, as a start
+does. In an update `weight(values)` alone is at most 3584, and the sum with the layout and the
+styles the activity shows is checked again. Over the limit the request is `PAYLOAD_TOO_LARGE`. The
+weight is checked last: a request that also breaks another rule is `INVALID_INPUT`.
+`liveactivity::weight` computes it.
 
-The weight is an estimate. On iOS the encoded payload is checked as well, at 4096 bytes, so text
-full of quotes, slashes or control characters can fail below the limit.
+The weight is an estimate. On iOS the encoded payload is checked as well, so text full of quotes,
+slashes or control characters can fail below the limit: a start's attributes and content together
+at 4096 bytes, and the content of an update or of an end on its own, with the layout of a replace
+where the activity shows one, at 3900 bytes (activitykit 1.1.0; before, an update was counted with
+the attributes). ActivityKit takes about 4096 bytes of each, and drops an update's content of about
+4000 bytes or more without an error.
 
 ## What Android shows
 

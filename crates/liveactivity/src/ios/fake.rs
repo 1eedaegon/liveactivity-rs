@@ -422,7 +422,20 @@ impl Handle for FakeHandle {
                     "The activity is no longer available.".into(),
                 ));
             };
+            // A replace with another layout than the one shown is other content, also at the same revision.
+            let other_layout = update
+                .layout
+                .as_ref()
+                .is_some_and(|layout| *layout != entry.start.layout);
+            if update.revision == entry.revision && other_layout {
+                return Err(Error::Conflict(
+                    "This revision already contains different state.".into(),
+                ));
+            }
             if takes(entry, update.revision, &update.values, update.stale_at)? {
+                if let Some(layout) = &update.layout {
+                    entry.start.layout = layout.clone();
+                }
                 entry.revision = update.revision;
                 entry.values = update.values.clone();
                 entry.stale_at = update.stale_at;

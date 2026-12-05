@@ -154,6 +154,7 @@ fn an_update_goes_out_at_the_requests_revision_under_activitykits_rules() {
             timestamp: Some(1_790_000_000_900),
             relevance: None,
             alert: None,
+            layout: None,
         }
     );
     assert_eq!(
@@ -840,6 +841,101 @@ fn req_i_002_an_alert_reaches_the_kit_with_its_update() {
     blank.alert = Some(crate::Alert::new(" ", "Now gate 12"));
     assert_eq!(block_on(apple.update_layout(blank)), Err(Error::invalid()));
     assert_eq!(kit.book().updates.len(), 2);
+}
+
+/// What the demo shows once it arrived: another tree with a style of its own, bound to a value the start never had.
+fn arrived(id: &str, revision: u64) -> crate::LayoutReplaceInput {
+    serde_json::from_value(json!({"id":id,
+        "layout":{"lockScreen":{"type":"vstack","children":[
+            {"type":"text","value":"Arrived","style":"title"},
+            {"type":"text","bind":"gate"}]}},
+        "styles":{"title":{"weight":"bold"}},
+        "snapshot":{"revision":revision,"values":{"gate":"Gate 12"}}}))
+    .unwrap()
+}
+
+#[test]
+fn req_i_020_a_replace_hands_the_kit_the_layout_with_its_values() {
+    // REQ-I-020
+    let fresh = apple;
+    let (apple, kit) = fresh();
+    let started = block_on(apple.start_layout(start("demo:1", "green"))).unwrap();
+    let id = started.id.clone();
+
+    // The replace is one update of the kit, with the layout and its styles joined and the values of that layout.
+    let replace = arrived(&id, 6);
+    let record = block_on(apple.replace_layout(replace.clone())).unwrap();
+    assert_eq!(
+        (record.id.as_str(), record.snapshot.revision),
+        (id.as_str(), 6)
+    );
+    assert_eq!(record.snapshot.values["gate"], Value::from("Gate 12"));
+    let sent = kit.book().updates[0].clone();
+    assert_eq!(
+        sent.layout,
+        Some(crate::layout::kit_layout(
+            replace.layout.clone(),
+            replace.styles.clone()
+        ))
+    );
+    assert_eq!((sent.revision, sent.alert.clone()), (6, None));
+    assert_eq!(sent.values.clone().into_inner(), replace.snapshot.values);
+
+    // An alert comes with it as with an update.
+    let mut loud = arrived(&id, 7);
+    loud.alert = Some(crate::Alert::new("Arrived", "Gate 12"));
+    block_on(apple.replace_layout(loud)).unwrap();
+    assert_eq!(
+        kit.book().updates[1].alert,
+        Some(crate::Alert::new("Arrived", "Gate 12"))
+    );
+
+    // An update and an end with content hand the kit no layout: the engine carries the one the activity shows.
+    let gate: LayoutSnapshot =
+        serde_json::from_value(json!({"revision":8,"values":{"gate":"Gate 14"}})).unwrap();
+    block_on(apple.update_layout(LayoutUpdateInput::new(&id, gate))).unwrap();
+    assert_eq!(kit.book().updates[2].layout, None);
+    let last: LayoutSnapshot =
+        serde_json::from_value(json!({"revision":9,"values":{"gate":"Closed"}})).unwrap();
+    block_on(apple.end_layout(end(&id, EndPolicy::Immediate {}, Some(last)))).unwrap();
+    assert_eq!(kit.book().ends.len(), 1);
+
+    // A request outside the contract reaches no kit, and an id that is no layout activity's is not found.
+    let (apple, kit) = fresh();
+    let id = block_on(apple.start_layout(start("demo:2", "green")))
+        .unwrap()
+        .id;
+    let mut unbound = arrived(&id, 6);
+    unbound.snapshot.values.clear();
+    assert_eq!(
+        block_on(apple.replace_layout(unbound)),
+        Err(Error::invalid())
+    );
+    assert_eq!(
+        code(block_on(apple.replace_layout(arrived("nobody", 6)))),
+        "NOT_FOUND"
+    );
+    let template = block_on(apple.start_template(progress("job:1", 0, 0.3))).unwrap();
+    assert_eq!(
+        code(block_on(apple.replace_layout(arrived(&template.id, 6)))),
+        "NOT_FOUND"
+    );
+    assert!(kit.book().updates.is_empty());
+
+    // The kit's refusals are the contract's: a revision below the one shown, and other content at the same one.
+    block_on(apple.replace_layout(arrived(&id, 6))).unwrap();
+    assert_eq!(
+        code(block_on(apple.replace_layout(arrived(&id, 5)))),
+        "STALE_REVISION"
+    );
+    let mut other = arrived(&id, 6);
+    other.styles = None;
+    other.layout =
+        serde_json::from_value(json!({"lockScreen":{"type":"text","bind":"gate"}})).unwrap();
+    assert_eq!(code(block_on(apple.replace_layout(other))), "CONFLICT");
+    // The same replace again changes nothing and answers the record.
+    let again = block_on(apple.replace_layout(arrived(&id, 6))).unwrap();
+    assert_eq!(again.snapshot.revision, 6);
 }
 
 #[test]

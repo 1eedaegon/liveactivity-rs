@@ -849,3 +849,83 @@ fn req_c_015_a_replace_is_checked_as_the_content_of_a_start() {
     ]);
     assert_eq!(refused(heavy), Err("PAYLOAD_TOO_LARGE".into()));
 }
+
+#[test]
+fn req_c_015_the_requests_after_a_replace_are_checked_against_it() {
+    // REQ-C-015
+    use liveactivity::{
+        LayoutEndInput, LayoutReplaceInput, LayoutSnapshot, LayoutStartInput, LayoutUpdateInput,
+        Validate,
+    };
+    let start: LayoutStartInput = liveactivity::parse_request(
+        "start_layout",
+        json!({
+            "activityKey": "delivery:7", "schemaVersion": 2, "fallback": "notification",
+            "layout": { "lockScreen": { "type": "vstack", "children": [
+                { "type": "text", "bind": "eta", "style": "big" },
+                { "type": "progress", "bind": "done" } ] } },
+            "styles": { "big": { "weight": "bold" } },
+            "snapshot": { "revision": 0, "values": { "eta": "6 min", "done": 0.2 } },
+            "android": { "visibility": "public" },
+        }),
+    )
+    .unwrap();
+    let replace: LayoutReplaceInput =
+        liveactivity::parse_request("replace_layout", arrived()).unwrap();
+    let snapshot = |values: serde_json::Value| -> LayoutSnapshot {
+        serde_json::from_value(json!({ "revision": 5, "values": values })).unwrap()
+    };
+    let riding = snapshot(json!({ "eta": "2 min", "done": 0.7 }));
+    let asking = snapshot(json!({ "ask": "How was it?" }));
+
+    // Before the replace an update keeps the start's keys.
+    let id = replace.id.clone();
+    assert_eq!(
+        start.validate_update(&LayoutUpdateInput::new(&id, riding.clone())),
+        Ok(())
+    );
+    assert_eq!(
+        start
+            .validate_update(&LayoutUpdateInput::new(&id, asking.clone()))
+            .unwrap_err()
+            .code,
+        "INVALID_INPUT"
+    );
+
+    // The start as the activity is after the replace: its layout, styles and values are the replace's, and what
+    // the start said beside them stays.
+    let replaced = start.replaced_by(&replace);
+    assert_eq!(replaced.validate(), Ok(()));
+    assert_eq!(replaced.layout, replace.layout);
+    assert_eq!(replaced.styles, replace.styles);
+    assert_eq!(replaced.snapshot, replace.snapshot);
+    assert_eq!(
+        (
+            &replaced.activity_key,
+            &replaced.fallback,
+            &replaced.android
+        ),
+        (&start.activity_key, &start.fallback, &start.android)
+    );
+
+    // An update and the last content of an end are then checked against the replace.
+    assert_eq!(
+        replaced.validate_update(&LayoutUpdateInput::new(&id, asking.clone())),
+        Ok(())
+    );
+    assert_eq!(
+        replaced
+            .validate_update(&LayoutUpdateInput::new(&id, riding.clone()))
+            .unwrap_err()
+            .code,
+        "INVALID_INPUT"
+    );
+    let mut end = LayoutEndInput::immediate(&id);
+    end.snapshot = Some(asking);
+    assert_eq!(replaced.validate_end(&end), Ok(()));
+    end.snapshot = Some(riding);
+    assert_eq!(
+        replaced.validate_end(&end).unwrap_err().code,
+        "INVALID_INPUT"
+    );
+}

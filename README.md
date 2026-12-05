@@ -262,8 +262,11 @@ card.update(|id, revision| LayoutUpdateInput::new(id, LayoutSnapshot::new(revisi
 
 `live.replace_layout(LayoutReplaceInput)` is the command itself, with the
 record's `id` and a revision. The styles come with the layout: set `styles`
-where its nodes name some. On Android a layout that takes another notification
-style needs a device that changes styles
+where its nodes name some. On iOS the new layout travels with the content: the
+widget extension is built again with this version, or it keeps drawing the
+start's layout, and after a replace a server's push brings the layout again
+(`Message::replace`, [docs/server-push.md](docs/server-push.md)). On Android a
+layout that takes another notification style needs a device that changes styles
 (`capabilities().android_presentation`), and is `UNSUPPORTED_FEATURE` elsewhere
 ([replace_layout](docs/contract.md#replace_layout)).
 

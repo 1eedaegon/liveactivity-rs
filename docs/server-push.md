@@ -68,13 +68,20 @@ let end = Message::end("delivery:7")
     .policy(EndPolicy::After { at: in_ten_minutes });
 let start = Message::start(uuid, LayoutStartInput::new("delivery:7", layout, LayoutSnapshot::new(0, values)))
     .alert(Alert::new("Delivery", "On its way"));
+// Another layout for the activity that runs, with the values of that layout.
+let replace = Message::replace("delivery:7", arrived, LayoutSnapshot::new(revision, values));
+// After a replace the last content of an end comes with the layout it is drawn with.
+let end = Message::end("delivery:7")
+    .snapshot(LayoutSnapshot::new(revision, last_values))
+    .layout(arrived);
 ```
 
 | Message | To | Rules |
 | --- | --- | --- |
 | `start(id, input)` | `apnsPushToStart`, `fcm` | on iOS an alert is required, and `id` is new for every start and is what the activity's handle says; Android makes its own id and shows no alert with a start; a scheduled or transient start is refused |
 | `update(key, snapshot)` | `apnsActivity`, `apnsChannel`, `fcm` | the whole content at the next revision |
-| `end(key)` | `apnsActivity`, `apnsChannel`, `fcm` | `.snapshot` the last content, `.policy` when it leaves the screen; on Android no alert |
+| `replace(key, layout, snapshot)` | `apnsActivity`, `apnsChannel`, `fcm` | another layout with every value of it, at the next revision; `.styles` where its nodes name some. Checked as [`replace_layout`](contract.md#replace_layout) |
+| `end(key)` | `apnsActivity`, `apnsChannel`, `fcm` | `.snapshot` the last content, `.policy` when it leaves the screen, `.layout` (and `.styles`) the layout that last content is drawn with; on Android no alert |
 
 - **The server owns the revisions** of an activity it pushes to. The device takes a revision above the one it
   shows and drops the rest; an application that also updates the activity takes its revisions from the server.
@@ -82,6 +89,16 @@ let start = Message::start(uuid, LayoutStartInput::new("delivery:7", layout, Lay
   server, more than 4096 bytes is `PAYLOAD_TOO_LARGE` (APNs's payload, FCM's data), and a message to a target that
   does not take it is `INVALID_INPUT`. A message to an FCM target carries the whole start, the layout with it, so a
   large layout may not fit: Android then starts the activity from the application.
+- **On iOS a pushed content is whole.** iOS replaces the activity's content with a push's and runs no code of
+  the application, so nothing on the phone can add a layout back. After a replace, whoever made it, every push to
+  that activity that brings content brings the layout it shows: send `Message::replace` in place of
+  `Message::update`, and give the last content of an end its `.layout`. An update's push without the layout draws
+  the start's layout with the pushed values (seen on an iPhone XS with iOS 18.7). So the server keeps the layout
+  beside the revision, and an application that replaces a layout its server pushes to tells its server. On Android
+  a `Message::update` keeps the layout: the device has it, and takes an end's `.layout` as a replace before it
+  ends. A replace by push comes to the application as a pushed update.
+- **An application built before `replace_layout`** draws the start's layout with the replace's values on iOS, and
+  does nothing with the message on Android: send a replace only to an application built with this version.
 - **An end is the activity's state.** The application learns it as `Event::State` with `ended`. The last content
   of an end may also come as `Event::Updated` or may not: on one iPhone it came in one run and not in the next.
 - **`Priority::Now`**, the default, shows the push at once and counts toward the application's budget of pushes;

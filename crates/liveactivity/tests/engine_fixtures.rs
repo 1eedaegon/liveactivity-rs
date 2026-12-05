@@ -300,6 +300,78 @@ fn req_i_016_the_engines_iphones_begin_with_ios_16_1() {
 }
 
 #[test]
+fn req_i_018_the_engines_widget_reads_standby_from_ios_18() {
+    // REQ-I-018
+    // From activitykit 0.9.0 to 1.0.3 the widget read StandBy's flag wherever it drew, and the WidgetKit of iOS 17
+    // has no getter for it: the widget extension crashed there and drew no activity. Since 1.0.4 the flag is read
+    // in the view that the widget only makes from iOS 18, and the documents name that floor.
+    let view = engine().join("swift/Sources/ActivityKitUI/LayoutContentView.swift");
+    let view = fs::read_to_string(view).expect("activitykit ships the view of a layout's content");
+    let flag = r"@Environment(\.isActivityFullscreen)";
+    let reads: Vec<usize> = view.match_indices(flag).map(|(at, _)| at).collect();
+    assert_eq!(reads.len(), 1, "the flag is read in one place");
+    let from_ios_18 = view
+        .find("@available(iOS 18.0, *)\nprivate struct LayoutFamilyContent")
+        .expect("the view that reads the family is made from iOS 18");
+    assert!(
+        reads[0] > from_ios_18,
+        "the flag is read in the view of iOS 18, not in the one iOS 16.1 makes"
+    );
+    assert!(
+        view.contains("region(.lockScreen, isFullscreen: false)"),
+        "below iOS 18 a node is drawn as outside StandBy"
+    );
+
+    // The version this crate asks for is one that draws on iOS 17.
+    let (_, version) = package("activitykit");
+    let parts: Vec<u64> = version
+        .split('.')
+        .map(|part| part.parse().unwrap())
+        .collect();
+    assert!(parts >= vec![1, 0, 4], "activitykit {version}");
+    let crate_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let read = |name: &str| fs::read_to_string(crate_root.join(name)).unwrap();
+    let manifest = read("Cargo.toml");
+    let asked = manifest
+        .lines()
+        .find_map(|line| line.strip_prefix("activitykit = \""))
+        .and_then(|rest| rest.split('"').next())
+        .expect("the workspace names activitykit's version");
+    let asked: Vec<u64> = asked.split('.').map(|part| part.parse().unwrap()).collect();
+    assert!(
+        asked >= vec![1, 0, 4],
+        "an application cannot resolve to a version whose widget crashes on iOS 17"
+    );
+
+    // The documents say iOS 18 for StandBy, and what a widget of an earlier version did on iOS 17.
+    let readme = read("README.md");
+    let contract = read("docs/contract.md");
+    let requirements = read("docs/requirements.md");
+    let setup = read("docs/ios-setup.md");
+    assert!(readme.contains("| [StandBy](#standby) | `when_fullscreen()` and `unless_fullscreen()` on a node | ✓ iOS 18,"));
+    assert!(
+        readme.contains("(iOS 18)"),
+        "the README's section on StandBy"
+    );
+    assert!(contract.contains("scaled up (iOS 18, activitykit 1.0.4)"));
+    assert!(requirements.contains("in StandBy (iOS 18)"));
+    for document in [&readme, &contract, &requirements] {
+        assert!(
+            !document.contains("StandBy (iOS 17)")
+                && !document.contains("(iOS 17, activitykit 0.9.0)")
+                && !document.contains("✓ iOS 17, while the Lock Screen fills"),
+            "no document says that StandBy's nodes are drawn on iOS 17"
+        );
+    }
+    for document in [&contract, &setup] {
+        assert!(
+            document.contains("activitykit 0.9.0 to 1.0.3"),
+            "the documents name the versions whose widget crashed on iOS 17"
+        );
+    }
+}
+
+#[test]
 fn req_a_034_the_setup_names_the_strings_of_the_aars_channels() {
     // REQ-A-034
     // Since liveupdate 0.9.0 the AAR names its two channels with string resources that an application overrides.

@@ -499,13 +499,19 @@ and the receipts are run by activitykit's tests.
 
 Any node of a layout may carry `ifFullscreen`, a Boolean (`Node::when_fullscreen()`, `unless_fullscreen()`), as
 activitykit has it since 0.9.0: with `true` iOS draws the node only while the Lock Screen presentation fills the
-screen, in StandBy (iOS 17), with `false` only while it does not, beside the other conditions. Anything but a
+screen, in StandBy (iOS 18), with `false` only while it does not, beside the other conditions. Anything but a
 Boolean is `INVALID_INPUT` on every platform. A notification is never full screen: the Android projection never
 shows a node with `true`, always one with `false`, does not count the first for its style, and names nothing in
 `degraded_features`, since nothing that Android has is left out.
 
-Evidence: `contract::req_i_018_a_node_says_whether_it_is_drawn_in_standby` and
-`android::layout::tests::req_i_018_a_notification_never_fills_the_screen_as_standby_does`. The drawing in StandBy
+The widget reads whether the screen is filled from iOS 18 only, since activitykit 1.0.4, which this crate asks
+for: on iOS 17 a node is drawn as outside StandBy. From activitykit 0.9.0 to 1.0.3 the widget read it wherever it
+drew, and the WidgetKit of iOS 17 has no getter for it: the widget extension crashed on iOS 17.0 and 17.2, and
+likely on every iOS 17, and drew no activity there.
+
+Evidence: `contract::req_i_018_a_node_says_whether_it_is_drawn_in_standby`,
+`android::layout::tests::req_i_018_a_notification_never_fills_the_screen_as_standby_does` and
+`engine_fixtures::req_i_018_the_engines_widget_reads_standby_from_ios_18`. The drawing in StandBy and on iOS 17
 is run by activitykit's tests.
 
 ## REQ-I-019 The push-to-start token the app has

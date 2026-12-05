@@ -4,6 +4,10 @@ Releases are prepared by `tools/release.sh` from the subjects of the commits sin
 
 ## Unreleased
 
+## 1.2.0 - 2026-12-05
+
+- feat: replace_layout, another layout for a running activity (#65) (`eb8479e`)
+
 ## 1.1.2 - 2026-12-05
 
 - fix: an application built with Xcode 26 launches on iOS 16 and 17, on activitykit 1.0.5 (#67) (`4dc487b`)

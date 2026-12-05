@@ -43,7 +43,7 @@ live.end(EndInput::new(&order.id)).await?;
 
 ```toml
 [dependencies]
-liveactivity = "1.1"
+liveactivity = "1.2"
 ```
 
 A server that sends pushes takes the same version with `default-features = false`

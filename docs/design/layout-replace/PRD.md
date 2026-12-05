@@ -104,10 +104,14 @@ With activitykit's part, planned:
   notification is not drawn in the old style with less.
 - **On iOS a pushed content is whole.** iOS replaces the content state with a push's and runs no code of the
   application, so nothing on the device can add the layout back. After a replace, whoever made it, every push to
-  that activity is a `Message::replace` with the layout it shows: a `Message::update` would draw the start's
-  layout with the new values. A server therefore keeps the layout beside the revision, and an application that
-  replaces a layout its server pushes to tells its server. On Android a `Message::update` keeps the layout: the
-  device has it.
+  that activity that brings content is a `Message::replace` with the layout it shows: a `Message::update` would
+  draw the start's layout with the new values, and so would the last content of a `Message::end`. A last content
+  after a replace is therefore two pushes, a replace with it and then an end without content. A server keeps the
+  layout beside the revision, and an application that replaces a layout its server pushes to tells its server.
+  On Android a `Message::update` keeps the layout: the device has it.
+- **Every content after a replace weighs the layout.** On iOS the layout is in each later content state, the
+  application's own updates included, where the engine adds it: the room that a replace has is the room of every
+  update after it.
 - **The start's layout stays in the attributes.** ActivityKit keeps it for the activity's life, so its bytes count
   in every later content. An activity that will be replaced starts with a small layout.
 - **The store follows liveupdate.** On Android the store is written after liveupdate took the content, as after
@@ -116,7 +120,18 @@ With activitykit's part, planned:
 - **A toggle that was replaced asks for no state.** Its tap comes, as a button's does; the state it would ask for
   was in a layout the activity no longer shows.
 - **An application built before the command.** On iOS its widget passes over the content's layout and draws the
-  start's; on Android the message does nothing. A server sends a replace only to an application built with it.
+  start's with the replace's values: what only the new layout binds is not shown, and what the start's layout
+  binds and the replace no longer sets shows nothing. On Android the message does nothing. A server sends a
+  replace only to an application built with it.
+
+## Agreed with activitykit's session
+
+- The content state carries `layout` and `styles` as members of its own, beside `revision`, `values`, `staleAt`
+  and `timestamp`, in the shapes a start has. A widget passes over a member it does not know.
+- The command is `replace_layout { id, layout, styles?, snapshot, alert? }`.
+- The engine adds the layout that an activity shows to each of the application's own later updates and to an end
+  with content. The equality of two contents includes the layout, or a replace would be dropped as a repeat.
+- It comes as activitykit 1.1.0, measured first.
 
 ## Asked of activitykit's session
 

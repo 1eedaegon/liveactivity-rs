@@ -533,6 +533,28 @@ Evidence: `engine_fixtures::req_i_019_the_engine_reports_the_push_to_start_token
 `ios::backend::tests::a_tap_keeps_its_intent_until_the_sink_returns_and_pushes_wait_for_nothing` for a token handed
 on and held. The token on a phone is run by activitykit's tests; a simulator has no APNs.
 
+## REQ-I-020 A replaced layout on iOS
+
+On iOS `replace_layout` hands activitykit an update with the layout and its styles (`Update::layout`, activitykit
+1.1.0, which this crate asks for). ActivityKit never changes the attributes, where the start's layout is, so the
+layout travels in the content state: the widget draws the content's layout where it has one, and the engine carries
+the layout shown into each later update and into an end with content. `update_layout` and `end_layout` therefore send
+values as before, and hand the kit no layout. The lifecycle of REQ-C-015 is the engine's on iOS: the rule of the
+revision, the check of later content against the replaced layout, and a record's `degradedFeatures` of the layout
+shown.
+
+- **Size.** The content state of a replace, of each update after it and of an end with content is checked with its
+  layout against 3900 bytes (`PAYLOAD_TOO_LARGE`), whatever the start's attributes weigh: ActivityKit counts the
+  content alone in an update, and drops one of about 4000 bytes or more without an error.
+- **A widget extension built before.** One built from activitykit before 1.1.0 passes over the content's layout
+  and draws the start's with the new values: the extension is built again with the crate.
+
+Evidence: `ios::tests::req_i_020_a_replace_hands_the_kit_the_layout_with_its_values`,
+`ios::kit::tests::req_i_020_the_kits_update_takes_the_layout` and
+`engine_fixtures::req_i_020_the_engine_carries_a_replaced_layout_in_the_content`. activitykit measured the drawing
+and the sizes on simulators of iOS 16.1 to 26.3 and by pushes to an iPhone XS with iOS 18.7
+([docs/design/layout-replace](design/layout-replace/PRD.md)); its tests of the lifecycle are its own.
+
 ## REQ-E-002 Started, state and permission events
 
 The sink receives a layout activity that began, a new lifecycle state of any activity, and the permissions after
@@ -1208,6 +1230,19 @@ Evidence: `push::req_p_010_a_replace_to_an_fcm_target`,
 `push::req_p_010_an_end_carries_the_layout_of_its_last_content`,
 `exchange::req_p_010_a_replace_by_push_runs_on_the_device` and
 `exchange::req_p_010_an_end_by_push_with_the_layout_of_its_last_content`.
+
+## REQ-P-011 A replace by push, to an iOS target
+
+A replace's request to an activity's APNs token, or to a channel, is an `update` whose `content-state` carries the
+layout and the styles beside the values (`Payload::layout`, activitykit 1.1.0), within APNs's 4096 bytes for the
+whole payload; to the push-to-start token it is `INVALID_INPUT`, as an update is. An end whose last content comes
+with its layout carries it the same way. On iOS a pushed content is whole: after a replace, an update's push
+without the layout draws the start's layout, so every later push that brings content brings the layout, a
+`Message::replace` or an end with `.layout(..)`.
+
+Evidence: `push::req_p_011_a_replace_to_an_apns_target` and
+`push::req_p_011_an_end_carries_its_layout_to_apns`. activitykit saw each of these pushes drawn on an iPhone XS
+with iOS 18.7, and the start's layout come back after an update's push without the layout.
 
 ## REQ-P-008 No web handler, no environment
 

@@ -83,7 +83,7 @@ With activitykit's part, planned:
 
 | Id | Requirement |
 | --- | --- |
-| REQ-I-020 | On iOS a replace draws the new layout on the Lock Screen, in the Dynamic Island and in the small family, with its url, keyline and background, and an update after it draws that layout with the new values, also after the application started again. The attributes and the content together are checked against 4096 bytes (`PAYLOAD_TOO_LARGE`). |
+| REQ-I-020 | On iOS a replace draws the new layout on the Lock Screen, in the Dynamic Island and in the small family, with its url, keyline and background, and an update after it draws that layout with the new values, also after the application started again. The content state of a replace, of each update after it and of an end with content is checked with its layout against 3900 bytes (`PAYLOAD_TOO_LARGE`). |
 | REQ-P-011 | A replace's request to an APNs target is an `update` whose `content-state` carries the layout and the styles, within 4096 bytes, and so does the `content-state` of an end whose last content comes with its layout. |
 
 ## Decisions
@@ -109,11 +109,13 @@ With activitykit's part, planned:
   with the new values, so it is a `Message::replace`, and the last content of an end comes with its layout,
   `Message::end(key).snapshot(last).layout(layout)`, in one push. A server keeps the layout beside the revision, and an application that replaces a layout its server pushes to tells its server.
   On Android a `Message::update` keeps the layout: the device has it.
-- **Every content after a replace weighs the layout.** On iOS the layout is in each later content state, the
-  application's own updates included, where the engine adds it: the room that a replace has is the room of every
-  update after it.
-- **The start's layout stays in the attributes.** ActivityKit keeps it for the activity's life, so its bytes count
-  in every later content. An activity that will be replaced starts with a small layout.
+- **Every content after a replace weighs the layout, and the start's layout weighs nothing then.** On iOS the
+  layout is in each later content state, the application's own updates included, where the engine adds it: the
+  room that a replace has is the room of every update after it. ActivityKit counts the content state of an update
+  alone, whatever the attributes hold, and drops one that is too large without a word (measured: from about 4000
+  bytes). So the engine checks the content state of an update and of an end with content, the layout included,
+  against 3900 bytes and answers `PAYLOAD_TOO_LARGE`, and a start as before, its attributes and content within
+  4096 together.
 - **The store follows liveupdate.** On Android the store is written after liveupdate took the content, as after
   any update. A store that cannot be written then leaves the notification ahead of it: the next content is
   checked against the layout before. A disk that fails is not made whole by an order of two writes.
@@ -133,23 +135,26 @@ With activitykit's part, planned:
   with content. The equality of two contents includes the layout, or a replace would be dropped as a repeat.
 - It comes as activitykit 1.1.0, measured first.
 
-## Asked of activitykit's session
+## Measured by activitykit's session
 
-To measure before the numbers above are final:
+On simulators, on 2026-12-05, with a content state that carries a layout:
 
-1. A content state that carries a layout: does iOS draw the Lock Screen card, the island and the small family
-   from it on each version from iOS 16.1, does the card take the new layout's height, and how does the change
-   look?
-2. Which bytes iOS limits in an update, by ActivityKit and by APNs: the content alone, or the attributes and the
-   content together as the engine checks today. It says how large a layout a replace can bring.
+- **Drawing.** The Lock Screen card and the expanded island draw the replaced layout on iOS 16.1, 16.2, 18.0 and
+  26.3. The card takes the new layout's height. An update with the layout keeps it, and one without brings the
+  start's back. The change is animated as any update is: the card resizes over about half a second while the old
+  content fades out and the new fades in. The small family was not seen.
+- **Size.** In an update ActivityKit counts the content state alone: attributes of 287, 2187 and 3687 bytes gave
+  the same result. It drops a larger state without an error, from 4007 bytes on iOS 18.0 and from about 4100 on
+  iOS 16.2 and 26.3. A start takes about 4096 bytes each of attributes and of content.
+- **Not measured yet:** a push, on a phone.
 
-To build:
+## Built by activitykit, as 1.1.0
 
 - `replace_layout` beside `update_layout` in the Rust contract, the bridge and the Swift lifecycle, with the check
   of a start's content and the lifecycle of REQ-C-015.
 - The layout and the styles as optional members of the content state; the widget draws them before the
   attributes'; an update or an end with content after a replace carries the shown layout again.
-- A replace in the APNs payload builder.
+- A layout in the APNs payload of an update and of an end with content.
 
 ## Not in this change
 

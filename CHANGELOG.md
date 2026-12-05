@@ -4,6 +4,10 @@ Releases are prepared by `tools/release.sh` from the subjects of the commits sin
 
 ## Unreleased
 
+## 1.2.1 - 2026-12-05
+
+- fix: a layout activity's calls run on a small stack again (#68) (`078d055`)
+
 ## 1.2.0 - 2026-12-05
 
 - feat: replace_layout, another layout for a running activity (#65) (`eb8479e`)

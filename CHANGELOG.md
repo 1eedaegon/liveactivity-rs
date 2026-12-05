@@ -4,6 +4,10 @@ Releases are prepared by `tools/release.sh` from the subjects of the commits sin
 
 ## Unreleased
 
+## 1.1.2 - 2026-12-05
+
+- fix: an application built with Xcode 26 launches on iOS 16 and 17, on activitykit 1.0.5 (#67) (`4dc487b`)
+
 ## 1.1.1 - 2026-12-05
 
 - chore: the server-push guide says what an FCM push was seen to do on an emulator (#60) (`86687b0`)

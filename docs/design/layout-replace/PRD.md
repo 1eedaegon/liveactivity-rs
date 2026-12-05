@@ -107,7 +107,8 @@ With activitykit's part, planned:
   application, so nothing on the device can add the layout back. After a replace, whoever made it, every push to
   that activity that brings content brings the layout it shows: a `Message::update` would draw the start's layout
   with the new values, so it is a `Message::replace`, and the last content of an end comes with its layout,
-  `Message::end(key).snapshot(last).layout(layout)`, in one push. A server keeps the layout beside the revision, and an application that replaces a layout its server pushes to tells its server.
+  `Message::end(key).snapshot(last).layout(layout)`, in one push. A server keeps the layout beside the
+  revision, and an application that replaces a layout its server pushes to tells its server.
   On Android a `Message::update` keeps the layout: the device has it.
 - **Every content after a replace weighs the layout, and the start's layout weighs nothing then.** On iOS the
   layout is in each later content state, the application's own updates included, where the engine adds it: the
@@ -115,7 +116,7 @@ With activitykit's part, planned:
   alone, whatever the attributes hold, and drops one that is too large without a word (measured: from about 4000
   bytes). So the engine checks the content state of an update and of an end with content, the layout included,
   against 3900 bytes and answers `PAYLOAD_TOO_LARGE`, and a start as before, its attributes and content within
-  4096 together.
+  4096 together. A push is held by APNs's 4096 bytes for its whole payload, which the request's builder checks.
 - **The store follows liveupdate.** On Android the store is written after liveupdate took the content, as after
   any update. A store that cannot be written then leaves the notification ahead of it: the next content is
   checked against the layout before. A disk that fails is not made whole by an order of two writes.
@@ -137,7 +138,7 @@ With activitykit's part, planned:
 
 ## Measured by activitykit's session
 
-On simulators, on 2026-12-05, with a content state that carries a layout:
+On 2026-12-05, with a content state that carries a layout. On simulators:
 
 - **Drawing.** The Lock Screen card and the expanded island draw the replaced layout on iOS 16.1, 16.2, 18.0 and
   26.3. The card takes the new layout's height. An update with the layout keeps it, and one without brings the
@@ -146,7 +147,16 @@ On simulators, on 2026-12-05, with a content state that carries a layout:
 - **Size.** In an update ActivityKit counts the content state alone: attributes of 287, 2187 and 3687 bytes gave
   the same result. It drops a larger state without an error, from 4007 bytes on iOS 18.0 and from about 4100 on
   iOS 16.2 and 26.3. A start takes about 4096 bytes each of attributes and of content.
-- **Not measured yet:** a push, on a phone.
+
+By pushes through APNs's sandbox to an iPhone XS with iOS 18.7:
+
+- **Drawing.** A replace's push drew the replaced layout and the card resized to it. An update's push without the
+  layout brought the start's layout back with the pushed values. An end with its last content and a layout ended
+  the activity showing that layout. The application got each as `Event::Updated` or `Event::State`.
+- **Size.** With attributes of about 3000 bytes, replaces whose whole APNs payload was 3310, 3903, 4023 and 4063
+  bytes all arrived, and those of 3310, 3903 and 4063 were seen on the Lock Screen: a pushed content state is not
+  counted with the attributes either. What limits a push is APNs's 4096 bytes for the whole payload.
+- **Not seen:** the small family, on a watch.
 
 ## Built by activitykit, as 1.1.0
 

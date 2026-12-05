@@ -299,6 +299,83 @@ fn req_i_016_the_engines_iphones_begin_with_ios_16_1() {
     }
 }
 
+/// The Swift files under `folder`.
+fn swift_sources(folder: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(folder).expect("activitykit ships its Swift sources") {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            found.extend(swift_sources(&path));
+        } else if path
+            .extension()
+            .is_some_and(|extension| extension == "swift")
+        {
+            found.push(path);
+        }
+    }
+    found
+}
+
+#[test]
+fn req_i_016_the_engine_links_activitykit_weakly() {
+    // REQ-I-016
+    // The SDK of Xcode 26 declares ActivityKit's `ActivityStyle` from iOS 16.1, and only iOS 18 has it. From
+    // activitykit 0.5.0 to 1.0.4 the bridge, built for iOS 16.1 or later with Swift 6.2, referenced it strongly:
+    // dyld stopped the application at launch on iOS 16 and 17. Since 1.0.5 every import of ActivityKit is weak.
+    let sources = swift_sources(&engine().join("swift/Sources"));
+    let imports: Vec<(String, String)> = sources
+        .iter()
+        .flat_map(|file| {
+            let name = file.file_name().unwrap().to_string_lossy().into_owned();
+            let text = fs::read_to_string(file).unwrap();
+            text.lines()
+                .map(str::trim)
+                .filter(|line| line.split_whitespace().last() == Some("ActivityKit"))
+                .filter(|line| line.contains("import"))
+                .map(|line| (name.clone(), line.to_owned()))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    assert!(
+        imports.len() >= 3,
+        "the bridge, the requests and the widget import ActivityKit: {imports:?}"
+    );
+    for (file, line) in &imports {
+        assert_eq!(line, "@_weakLinked import ActivityKit", "{file}");
+    }
+
+    // The version this crate asks for is one whose application launches on iOS 16 and 17.
+    let (_, version) = package("activitykit");
+    let parts: Vec<u64> = version
+        .split('.')
+        .map(|part| part.parse().unwrap())
+        .collect();
+    assert!(parts >= vec![1, 0, 5], "activitykit {version}");
+    let crate_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let read = |name: &str| fs::read_to_string(crate_root.join(name)).unwrap();
+    let manifest = read("Cargo.toml");
+    let asked = manifest
+        .lines()
+        .find_map(|line| line.strip_prefix("activitykit = \""))
+        .and_then(|rest| rest.split('"').next())
+        .expect("the workspace names activitykit's version");
+    let asked: Vec<u64> = asked.split('.').map(|part| part.parse().unwrap()).collect();
+    assert!(
+        asked >= vec![1, 0, 5],
+        "an application cannot resolve to a version that does not launch on iOS 16 and 17"
+    );
+
+    // The setup says what an application built on the versions before sees, and the requirement names them.
+    let setup = read("docs/ios-setup.md");
+    assert!(setup.contains("**The application closes as it launches on iOS 16 or 17.**"));
+    for document in [&setup, &read("docs/requirements.md")] {
+        assert!(
+            document.contains("activitykit 0.5.0 to 1.0.4") && document.contains("Xcode 26"),
+            "the documents name the versions and the compiler"
+        );
+    }
+}
+
 #[test]
 fn req_i_018_the_engines_widget_reads_standby_from_ios_18() {
     // REQ-I-018

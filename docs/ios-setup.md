@@ -393,6 +393,13 @@ iPadOS 17, or the target is not iOS.
 records keep `visibility: unknown`. Check that the extension links `ActivityKitWidget`, that its
 bundle is `ActivityKitLayoutWidget()`, and that its deployment target is iOS 16.1 or later.
 
+**The application closes as it launches on iOS 16 or 17.** Its Rust library was built for iOS 16.1
+or later (`IPHONEOS_DEPLOYMENT_TARGET`) with Xcode 26 on activitykit 0.5.0 to 1.0.4, which this
+crate asked for from 0.5.0 to 1.1.1. The bridge in the library named a type of ActivityKit that the
+SDK declares from iOS 16.1 and only iOS 18 has, and the system refused to load the application
+(`Symbol not found` in the crash report, with `ActivityStyle` in the name). Update the crate and
+build the library again: activitykit 1.0.5 links ActivityKit weakly.
+
 **Nothing shows on iOS 17, and it does on iOS 16 and 18.** The widget extension was built from
 activitykit 0.9.0 to 1.0.3, whose widget crashed on iOS 17.0 and 17.2, and likely on every iOS 17:
 it read whether StandBy fills the screen, which the WidgetKit of iOS 17 cannot answer. Update the

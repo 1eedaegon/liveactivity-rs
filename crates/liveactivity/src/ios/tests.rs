@@ -1315,3 +1315,69 @@ fn req_i_014_the_capabilities_say_what_the_device_runs() {
         json!({"pushToStart":true,"pushChannels":false,"transient":false,"scheduledStart":false,"smallFamily":false})
     );
 }
+
+/// A tree as deep as the contract takes: a stack at each depth, down to a text at depth `levels`.
+fn deep(levels: usize, bind: &str) -> Json {
+    if levels == 1 {
+        return json!({"type":"text","bind":bind,"style":"small"});
+    }
+    json!({"type":"vstack","children":[{"type":"text","value":"Ride","style":"small"}, deep(levels - 1, bind)]})
+}
+
+/// A request with the deepest layout: `more` is its own members.
+fn deepest(bind: &str, values: Json, more: Json) -> Json {
+    let mut request = json!({
+        "layout":{"lockScreen":deep(8, bind),
+            "island":{"expanded":{"leading":{"type":"text","bind":bind},"bottom":deep(6, bind)},
+                "compactLeading":{"type":"text","bind":bind},"compactTrailing":{"type":"text","bind":bind},
+                "minimal":{"type":"text","bind":bind}}},
+        "styles":{"small":{"font":"caption","color":"#D8D8D8"}},
+        "snapshot":values});
+    for (member, value) in more.as_object().into_iter().flatten() {
+        request[member] = value.clone();
+    }
+    request
+}
+
+#[test]
+fn req_n_003_a_layout_activity_runs_on_a_small_stack() {
+    // REQ-N-003: the stack is the one of `tests/stack.rs`, and an overflow ends the process of the tests. The
+    // requests are made before the calls, on the test's own stack, and handed over on the heap.
+    const SMALL_STACK: usize = 320 * 1024;
+    let (apple, _) = apple();
+    let start: Box<LayoutStartInput> = serde_json::from_value(deepest(
+        "eta",
+        json!({"revision":0,"values":{"eta":"6 min"}}),
+        json!({"activityKey":"ride:7","schemaVersion":2,"fallback":"notification"}),
+    ))
+    .unwrap();
+    let riding: Box<LayoutSnapshot> =
+        serde_json::from_value(json!({"revision":1,"values":{"eta":"2 min"}})).unwrap();
+    let replace: Box<crate::LayoutReplaceInput> = serde_json::from_value(deepest(
+        "gate",
+        json!({"revision":2,"values":{"gate":"Gate 12"}}),
+        json!({"id":"unused"}),
+    ))
+    .unwrap();
+    let gate: Box<LayoutSnapshot> =
+        serde_json::from_value(json!({"revision":3,"values":{"gate":"Gate 14"}})).unwrap();
+    let calls = move || {
+        let id = block_on(apple.start_layout(*start)).unwrap().id;
+        block_on(apple.update_layout(LayoutUpdateInput::new(&id, *riding))).unwrap();
+        let replace = crate::LayoutReplaceInput {
+            id: id.clone(),
+            ..*replace
+        };
+        block_on(apple.replace_layout(replace)).unwrap();
+        block_on(apple.update_layout(LayoutUpdateInput::new(&id, *gate))).unwrap();
+        assert_eq!(block_on(apple.list_layout()).unwrap().len(), 1);
+        let ended = block_on(apple.end_layout(end(&id, EndPolicy::Immediate {}, None)));
+        assert_eq!(ended.unwrap().id, id);
+    };
+    std::thread::Builder::new()
+        .stack_size(SMALL_STACK)
+        .spawn(calls)
+        .unwrap()
+        .join()
+        .unwrap();
+}

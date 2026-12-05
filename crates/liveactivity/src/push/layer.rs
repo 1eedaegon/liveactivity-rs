@@ -107,7 +107,8 @@ impl Wire {
     /// The member's text read as this version's, or nothing: a later version or another shape is no message of
     /// this crate's.
     pub(crate) fn read(member: &str) -> Option<Self> {
-        let wire: Self = serde_json::from_str(member).ok()?;
+        // On a stack of the reader's own: the member may hold a whole request (REQ-N-003).
+        let wire: Self = crate::reader::read(member.as_bytes())?;
         let known = matches!(
             wire.command.as_str(),
             "start" | "update" | "replace" | "end"

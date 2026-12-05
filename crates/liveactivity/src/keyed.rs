@@ -209,7 +209,7 @@ struct Layouts;
 impl Version for Layouts {
     type Start = LayoutStartInput;
     type Update = LayoutUpdateInput;
-    type Replace = LayoutReplaceInput;
+    type Replace = Box<LayoutReplaceInput>;
     type End = LayoutEndInput;
     type Record = LayoutActivityRecord;
 
@@ -270,7 +270,7 @@ impl Version for Layouts {
     async fn carry(live: &LiveActivity, request: Request<Self>) -> Result<LayoutActivityRecord> {
         match request {
             Request::Update(update) => live.update_layout(update).await,
-            Request::Replace(replace) => live.replace_layout(replace).await,
+            Request::Replace(replace) => Box::pin(live.replace_layout(*replace)).await,
             Request::End(end) => live.end_layout(end).await,
         }
     }
@@ -564,7 +564,10 @@ impl LayoutActivity {
         input: impl FnOnce(&str, u64) -> LayoutReplaceInput,
     ) -> Result<LayoutActivityRecord> {
         self.0
-            .change(|id, revision| Request::Replace(input(id, revision)), false)
+            .change(
+                |id, revision| Request::Replace(Box::new(input(id, revision))),
+                false,
+            )
             .await
     }
 

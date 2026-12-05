@@ -522,7 +522,7 @@ fn a_file_store_keeps_the_entries_across_instances() {
         "id".into(),
         Entry {
             snapshot: input.snapshot.clone(),
-            origin: input,
+            origin: Box::new(input),
             replaced: None,
             degraded: vec!["layout.island".into()],
             actions: vec!["call".into()],
@@ -549,7 +549,7 @@ fn req_a_041_a_store_of_the_version_before_reads_as_it_was() {
     let input = start("snack:1", values("Snack", 0.2));
     let entry = Entry {
         snapshot: input.snapshot.clone(),
-        origin: input.clone(),
+        origin: Box::new(input.clone()),
         replaced: None,
         degraded: Vec::new(),
         actions: Vec::new(),
@@ -569,7 +569,7 @@ fn req_a_041_a_store_of_the_version_before_reads_as_it_was() {
     .unwrap();
     let replaced = entry.taking(
         replace.snapshot.clone(),
-        Some(Replaced::of(&replace, &replace.snapshot)),
+        Some(Box::new(Replaced::of(&replace, &replace.snapshot))),
         Vec::new(),
     );
     let read: Entry = serde_json::from_value(serde_json::to_value(&replaced).unwrap()).unwrap();

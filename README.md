@@ -106,7 +106,7 @@ cargo run -p liveactivity --example features --features testkit
 | [Buttons and taps](#buttons-and-taps) | a `button` node, `Event::Action` | ✓ from iOS 17.2; the label alone before | ✓ up to three |
 | [Toggles](#toggles-and-staleness) | a `toggle` node, `ActionEvent.on` | ✓ a switch, from iOS 17.2 | ✓ an action, with a check mark while on |
 | [Staleness](#toggles-and-staleness) | `when_stale()` and `unless_stale()` on a node | ✓ drawn by the system when the time has passed | drawn as while fresh, reported as `layout.ifStale`; the sink is told `stale` |
-| [StandBy](#standby) | `when_fullscreen()` and `unless_fullscreen()` on a node | ✓ iOS 17, while the Lock Screen fills the screen of a charging iPhone on its side | never full screen: a node of StandBy is left out, its counterpart shown |
+| [StandBy](#standby) | `when_fullscreen()` and `unless_fullscreen()` on a node | ✓ iOS 18, while the Lock Screen fills the screen of a charging iPhone on its side | never full screen: a node of StandBy is left out, its counterpart shown |
 | [A tap that runs your own code](#android-options) | `AndroidOptions::with_target`, `NotificationAction.target`, `Event::Handled` | ignored | ✓ a service or a receiver of the application, where the device offers `action_targets` |
 | [A watch](docs/contract.md#a-watchs-ongoing-activity) | `Layout.small`; `AndroidOptions::with_wear_ongoing_activity`, `AndroidPresentation.wear_ongoing_activity`, `AndroidOptions::with_local_only`, `AndroidOptions::with_watch_mirror` | ✓ a paired Apple Watch, in its Smart Stack from iOS 18: `small` where the widget extension sets `ActivityKitSmallFamily`, else the compact parts, reported as `layout.small`. The Ongoing Activity is ignored | ✓ an application on the watch, Wear OS 3 to 6, with `androidx.wear:wear-ongoing`: the activity's icon on the watch face, its Ongoing Activity, which one activity can do without. A phone's ongoing notification is not bridged to a paired watch, and a Live Update only to some; `with_local_only(true)` keeps one off it where the bridge honors it (Galaxy Wearable does not), and `with_watch_mirror(true)` sends it there as a mirror. `small` is not drawn, reported as `layout.small` |
 | [A car](docs/contract.md#layout) | `Layout.small` | ✓ CarPlay, from iOS 26: `small` as on a watch, else the compact parts | none: Android Auto shows the notifications of messaging applications built for it, and Android's documents name no place there for a Live Update. `small` is reported as `layout.small` |
@@ -283,9 +283,9 @@ match event {
 
 ### StandBy
 
-An iPhone that charges on its side shows the activity full screen, in StandBy
-(iOS 17), with room for more. A node can be drawn only there, or only outside
-it:
+An iPhone that charges on its side shows the activity full screen, in StandBy,
+with room for more. A node can be drawn only there, or only outside it
+(iOS 18):
 
 ```rust
 let layout = Layout::new(vstack([
@@ -294,7 +294,8 @@ let layout = Layout::new(vstack([
 ]));
 ```
 
-A notification is never full screen: Android leaves the StandBy node out.
+A notification is never full screen: Android leaves the StandBy node out. So
+does iOS 17, where a widget cannot read whether the screen is filled.
 
 ### Links, accessibility and motion
 

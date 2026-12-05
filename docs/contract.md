@@ -926,10 +926,12 @@ Every node is an object with a `type`. Any node may also carry:
   [Staleness](#staleness);
 - `ifFullscreen`, a boolean: with `true` the node and its subtree are drawn only while the Lock Screen
   presentation fills the screen, in StandBy, where an iPhone that charges on its side shows the activity
-  scaled up (iOS 17, activitykit 0.9.0); with `false` only while it does not. Beside the other conditions the
+  scaled up (iOS 18, activitykit 1.0.4); with `false` only while it does not. Beside the other conditions the
   node is drawn while all hold. The island's parts and the small family are never full screen, and neither is a
-  notification: Android never shows a node with `true` and always one with `false`, and names nothing. A widget
-  built from activitykit up to 0.8.1 passes over the member and draws the node always;
+  notification: Android never shows a node with `true` and always one with `false`, and names nothing. On
+  iOS 17 the widget cannot read whether the screen is filled, and draws a node as outside StandBy. A widget
+  built from activitykit 0.9.0 to 1.0.3 read it there: the widget extension crashed on iOS 17 and drew no
+  activity. A widget built from activitykit up to 0.8.1 passes over the member and draws the node always;
 - `accessibility`: what assistive technologies read of the node, see [Accessibility](#accessibility);
 - `transition`: how the node comes and goes when its `if` or `unless` shows or hides it: `opacity`,
   `slide`, `moveTop`, `moveBottom`, `moveLeading`, `moveTrailing`, `pushTop`, `pushBottom`,

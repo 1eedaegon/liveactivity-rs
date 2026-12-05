@@ -393,6 +393,11 @@ iPadOS 17, or the target is not iOS.
 records keep `visibility: unknown`. Check that the extension links `ActivityKitWidget`, that its
 bundle is `ActivityKitLayoutWidget()`, and that its deployment target is iOS 16.1 or later.
 
+**Nothing shows on iOS 17, and it does on iOS 16 and 18.** The widget extension was built from
+activitykit 0.9.0 to 1.0.3, whose widget crashed on iOS 17.0 and 17.2, and likely on every iOS 17:
+it read whether StandBy fills the screen, which the WidgetKit of iOS 17 cannot answer. Update the
+crate, point the package reference at the new version (step 3) and build the extension again.
+
 **A button or a toggle does nothing.** The app target does not link `ActivityKitIntent`, or it
 compiles no Swift file, so Xcode extracted no App Intents metadata. Below iOS 17.2 buttons and
 toggles are not drawn as controls. What Xcode wrote is in the built application:

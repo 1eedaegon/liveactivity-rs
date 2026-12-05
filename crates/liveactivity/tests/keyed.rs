@@ -7,8 +7,8 @@ mod common;
 use common::MemoryDriver;
 use liveactivity::{
     Activity, ActivityRecord, ActivityState, BackendFuture, Capabilities, EndInput, Error,
-    LayoutActivity, LayoutEndInput, LayoutSnapshot, LayoutStartInput, LayoutUpdateInput,
-    LiveActivity, LiveActivityBackend, Permissions, StartInput, UpdateInput,
+    LayoutActivity, LayoutEndInput, LayoutReplaceInput, LayoutSnapshot, LayoutStartInput,
+    LayoutUpdateInput, LiveActivity, LiveActivityBackend, Permissions, StartInput, UpdateInput,
     android::{AndroidFiles, LiveUpdateBackend},
     block_on,
     testkit::MemoryBackend,
@@ -73,6 +73,26 @@ fn ride(key: &str, more: serde_json::Value) -> LayoutStartInput {
 fn riding(revision: u64, eta: &str, done: f64) -> LayoutSnapshot {
     serde_json::from_value(json!({ "revision": revision, "values": { "eta": eta, "done": done } }))
         .unwrap()
+}
+
+/// What the ride shows once it arrived: a text and a button of its own, bound to a value the ride never had.
+fn arrived(id: &str, revision: u64, ask: &str) -> LayoutReplaceInput {
+    liveactivity::parse_request(
+        "replace_layout",
+        json!({
+            "id": id,
+            "layout": { "lockScreen": { "type": "vstack", "children": [
+                { "type": "text", "value": "At the door" },
+                { "type": "text", "bind": "ask" },
+            ] } },
+            "snapshot": { "revision": revision, "values": { "ask": ask } },
+        }),
+    )
+    .unwrap()
+}
+
+fn asking(revision: u64, ask: &str) -> LayoutSnapshot {
+    serde_json::from_value(json!({ "revision": revision, "values": { "ask": ask } })).unwrap()
 }
 
 fn place(record: &ActivityRecord) -> (&str, u64) {
@@ -620,5 +640,133 @@ fn req_c_014_a_list_that_cannot_be_read_leaves_the_backends_answer() {
             .await
             .unwrap();
         assert_eq!(place(&updated), (started.id.as_str(), 6));
+    });
+}
+
+/// A device that changes the style of a notification: the ride's bar gives one style, what replaces it another.
+fn restyling(test: &str) -> (LiveActivity, MemoryDriver) {
+    android_on(
+        MemoryDriver::offering(|offered| offered.style_change = true),
+        test,
+    )
+}
+
+#[test]
+fn req_c_016_a_layouts_value_replaces() {
+    // REQ-C-016
+    let (live, driver) = restyling("keyed-replace");
+    let card = live.layout_activity("ride:7");
+    block_on(async {
+        let started = card.start(|key| ride(key, json!({}))).await.unwrap();
+
+        // A replace is built from the kept id and the next revision, and the value keeps the record's.
+        let replaced = card
+            .replace(|id, revision| {
+                assert_eq!((id, revision), (started.id.as_str(), 1));
+                arrived(id, revision, "Rate the ride")
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            (replaced.id.as_str(), replaced.snapshot.revision),
+            (started.id.as_str(), 1)
+        );
+        // An update goes on from there, with the values of the layout shown.
+        let updated = card
+            .update(|id, revision| {
+                assert_eq!((id, revision), (started.id.as_str(), 2));
+                LayoutUpdateInput::new(id, asking(revision, "How was it?"))
+            })
+            .await
+            .unwrap();
+        assert_eq!(updated.snapshot.revision, 2);
+        assert_eq!(card.current().await.unwrap(), Some(updated));
+
+        // An input of another id or revision than the function was given reaches no backend.
+        let posts = driver.lock().posts;
+        let other_id = card
+            .replace(|_, revision| arrived("another", revision, "Rate the ride"))
+            .await;
+        assert_eq!(other_id.unwrap_err().code, "INVALID_INPUT");
+        let other_revision = card
+            .replace(|id, revision| arrived(id, revision + 1, "Rate the ride"))
+            .await;
+        assert_eq!(other_revision.unwrap_err().code, "INVALID_INPUT");
+        assert_eq!(driver.lock().posts, posts);
+
+        // A clone replaces in the value's turn, from where the value is.
+        let clone = card.clone();
+        let again = clone
+            .replace(|id, revision| arrived(id, revision, "Tip the driver"))
+            .await
+            .unwrap();
+        assert_eq!(again.snapshot.revision, 3);
+
+        // Without an activity under the key there is nothing to replace.
+        card.end().await.unwrap();
+        let nothing = card
+            .replace(|id, revision| arrived(id, revision, "Rate the ride"))
+            .await;
+        assert_eq!(nothing.unwrap_err().code, "NOT_FOUND");
+    });
+}
+
+#[test]
+fn req_c_016_a_replace_that_fell_behind_is_sent_once_more() {
+    // REQ-C-016
+    let (live, _driver) = restyling("keyed-replace-behind");
+    let card = live.layout_activity("ride:7");
+    // Another value of the same key shares nothing with the first: it moves the revision.
+    let other = live.layout_activity("ride:7");
+    block_on(async {
+        let started = card.start(|key| ride(key, json!({}))).await.unwrap();
+        other
+            .update(|id, revision| LayoutUpdateInput::new(id, riding(revision, "2 min", 0.7)))
+            .await
+            .unwrap();
+
+        // The replace is built once, for the revision the value kept. The backend refuses it, the value reads
+        // the list, and the same input goes again at the list's next revision.
+        let built = std::sync::atomic::AtomicUsize::new(0);
+        let replaced = card
+            .replace(|id, revision| {
+                built.fetch_add(1, Ordering::SeqCst);
+                assert_eq!((id, revision), (started.id.as_str(), 1));
+                arrived(id, revision, "Rate the ride")
+            })
+            .await
+            .unwrap();
+        assert_eq!(built.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            (replaced.id.as_str(), replaced.snapshot.revision),
+            (started.id.as_str(), 2)
+        );
+        assert_eq!(
+            replaced.snapshot.values["ask"],
+            liveactivity::Value::from("Rate the ride")
+        );
+        // The value goes on from the revision it now keeps.
+        let next = card
+            .update(|id, revision| LayoutUpdateInput::new(id, asking(revision, "How was it?")))
+            .await
+            .unwrap();
+        assert_eq!(next.snapshot.revision, 3);
+
+        // The activity ended elsewhere and the key began a new one: the kept id is not found, and the same input
+        // goes to the activity that runs now, at its next revision.
+        other.end().await.unwrap();
+        let anew = other.start(|key| ride(key, json!({}))).await.unwrap();
+        assert_ne!(anew.id, started.id);
+        let replaced = card
+            .replace(|id, revision| {
+                assert_eq!((id, revision), (started.id.as_str(), 4));
+                arrived(id, revision, "Rate the ride")
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            (replaced.id.as_str(), replaced.snapshot.revision),
+            (anew.id.as_str(), 1)
+        );
     });
 }

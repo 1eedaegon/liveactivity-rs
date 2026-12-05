@@ -19,8 +19,8 @@ use crate::{
     Error, Result,
     event::{StartedEvent, StateEvent},
     layout::{
-        ActionEvent, Alert, LayoutActivityRecord, LayoutEndInput, LayoutPush, LayoutSnapshot,
-        LayoutStartInput, LayoutUpdateInput, ScheduledStart,
+        ActionEvent, Alert, LayoutActivityRecord, LayoutEndInput, LayoutPush, LayoutReplaceInput,
+        LayoutSnapshot, LayoutStartInput, LayoutUpdateInput, ScheduledStart,
     },
     models::*,
     tokens::{PushTokenEvent, UpdatedEvent},
@@ -128,7 +128,7 @@ pub(crate) struct StartSpec {
 }
 
 /// An update: activitykit's `Update` at the caller's revision, with a stale date, a timestamp, a relevance and
-/// an alert.
+/// an alert. With a layout it is a replace: the layout and its styles in place of the ones the activity shows.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct UpdateSpec {
     pub(crate) values: Values,
@@ -137,6 +137,7 @@ pub(crate) struct UpdateSpec {
     pub(crate) timestamp: Option<u64>,
     pub(crate) relevance: Option<f64>,
     pub(crate) alert: Option<Alert>,
+    pub(crate) layout: Option<activitykit::Layout>,
 }
 
 /// An end: activitykit's `End` with its policy and, when given, the final content, its revision and its relevance.
@@ -340,6 +341,7 @@ fn update_spec(snapshot: LayoutSnapshot, alert: Option<Alert>) -> UpdateSpec {
         timestamp: snapshot.timestamp,
         relevance: snapshot.relevance,
         alert,
+        layout: None,
     }
 }
 
@@ -442,6 +444,22 @@ impl<K: Kit> Apple<K> {
         handle
             .update(update_spec(input.snapshot, input.alert))
             .await?;
+        Ok(layout_record(&handle))
+    }
+
+    /// A replace is an update of the kit with the layout and its styles: ActivityKit never changes the attributes,
+    /// so the engine sends the layout in the content, and carries it into each later update and end with content.
+    pub(crate) async fn replace_layout(
+        &self,
+        input: LayoutReplaceInput,
+    ) -> Result<LayoutActivityRecord> {
+        input.validate()?;
+        let handle = self.find(&input.id, Kind::is_layout).await?;
+        let replace = UpdateSpec {
+            layout: Some(crate::layout::kit_layout(input.layout, input.styles)),
+            ..update_spec(input.snapshot, input.alert)
+        };
+        handle.update(replace).await?;
         Ok(layout_record(&handle))
     }
 

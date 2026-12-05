@@ -720,3 +720,212 @@ fn req_a_029_a_target_is_checked_on_every_platform() {
         json!({"visibility": "public", "targets": {"record": target}})
     );
 }
+
+/// A replace that the contract takes: a text and a button in place of what the activity showed, with their values.
+fn arrived() -> serde_json::Value {
+    json!({
+        "id": "9B1D4C70-2E5A-4F0B-8C3D-7A6E5F4D3C2B",
+        "layout": { "lockScreen": { "type": "vstack", "children": [
+            { "type": "text", "value": "At the door" },
+            { "type": "button", "actionId": "rate", "child": { "type": "text", "bind": "ask" } },
+        ] } },
+        "snapshot": { "revision": 4, "values": { "ask": "Rate the delivery" } },
+    })
+}
+
+#[test]
+fn req_c_015_replace_layout_is_a_command_of_the_contract() {
+    // REQ-C-015
+    use liveactivity::activitykit::layout::{button, text, vstack};
+    use liveactivity::{
+        Alert, Bound, Layout, LayoutReplaceInput, LayoutSnapshot, Style, Validate, Value,
+    };
+
+    // The JSON of the command is what the constructor builds, under the names a start and an update have.
+    let layout = Layout::new(vstack([
+        text("At the door"),
+        button("rate", text(Bound::key("ask"))),
+    ]));
+    let values = [("ask".to_owned(), Value::from("Rate the delivery"))].into();
+    let built = LayoutReplaceInput::new(
+        "9B1D4C70-2E5A-4F0B-8C3D-7A6E5F4D3C2B",
+        layout,
+        LayoutSnapshot::new(4, values),
+    );
+    assert_eq!(serde_json::to_value(&built).unwrap(), arrived());
+    assert_eq!(built.validate(), Ok(()));
+    let read: LayoutReplaceInput =
+        liveactivity::parse_request("replace_layout", arrived()).unwrap();
+    assert_eq!(read, built);
+    assert_eq!(validate_request("replace_layout", arrived()), Ok(()));
+
+    // Styles and an alert come with it, as with a start and an update.
+    let mut styled = arrived();
+    styled["styles"] = json!({ "title": { "weight": "bold" } });
+    styled["layout"]["lockScreen"]["children"][0]["style"] = json!("title");
+    styled["alert"] = json!({ "title": "Delivery arrived", "body": "Your parcel is at the door" });
+    let read: LayoutReplaceInput =
+        liveactivity::parse_request("replace_layout", styled.clone()).unwrap();
+    assert_eq!(
+        read.styles
+            .as_ref()
+            .map(|styles| styles.contains_key("title")),
+        Some(true)
+    );
+    assert_eq!(
+        read.alert,
+        Some(Alert::new("Delivery arrived", "Your parcel is at the door"))
+    );
+    assert_eq!(serde_json::to_value(&read).unwrap(), styled);
+    let _: Style = read.styles.unwrap().remove("title").unwrap();
+
+    // It is read strictly: no member that the contract does not know, no null, and the layout is required.
+    let refused = |request: serde_json::Value| {
+        validate_request("replace_layout", request).map_err(|error| error.code)
+    };
+    let mut unknown = arrived();
+    unknown["activityKey"] = json!("delivery:7");
+    assert_eq!(refused(unknown), Err("INVALID_INPUT".into()));
+    let mut null = arrived();
+    null["styles"] = serde_json::Value::Null;
+    assert_eq!(refused(null), Err("INVALID_INPUT".into()));
+    let mut bare = arrived();
+    bare.as_object_mut().unwrap().remove("layout");
+    assert_eq!(refused(bare), Err("INVALID_INPUT".into()));
+
+    // An update takes no layout, as before.
+    let mut update = arrived();
+    update.as_object_mut().unwrap().remove("layout");
+    assert_eq!(validate_request("update_layout", update.clone()), Ok(()));
+    update["layout"] = arrived()["layout"].clone();
+    assert_eq!(
+        validate_request("update_layout", update).unwrap_err().code,
+        "INVALID_INPUT"
+    );
+}
+
+#[test]
+fn req_c_015_a_replace_is_checked_as_the_content_of_a_start() {
+    // REQ-C-015
+    let refused = |request: serde_json::Value| {
+        validate_request("replace_layout", request).map_err(|error| error.code)
+    };
+    assert_eq!(refused(arrived()), Ok(()));
+
+    // Each reference of the new layout names a value of the snapshot that comes with it.
+    let mut unbound = arrived();
+    unbound["snapshot"]["values"] = json!({ "eta": "2 min" });
+    assert_eq!(refused(unbound), Err("INVALID_INPUT".into()));
+    // A style that a node names is in the styles of the replace.
+    let mut unstyled = arrived();
+    unstyled["layout"]["lockScreen"]["children"][0]["style"] = json!("title");
+    assert_eq!(refused(unstyled), Err("INVALID_INPUT".into()));
+    // The rules of a layout: a node of no known type.
+    let mut unknown = arrived();
+    unknown["layout"]["lockScreen"]["children"][0]["type"] = json!("marquee");
+    assert_eq!(refused(unknown), Err("INVALID_INPUT".into()));
+    // The id, the revision and the alert as an update's.
+    let mut nameless = arrived();
+    nameless["id"] = json!("");
+    assert_eq!(refused(nameless), Err("INVALID_INPUT".into()));
+    let mut loud = arrived();
+    loud["alert"] = json!({ "title": " ", "body": "Your parcel is at the door" });
+    assert_eq!(refused(loud), Err("INVALID_INPUT".into()));
+    // The value key that marks a template's activity is no layout's.
+    let mut marked = arrived();
+    marked["snapshot"]["values"]["liveActivityTemplate"] = json!("progress");
+    assert_eq!(refused(marked), Err("INVALID_INPUT".into()));
+
+    // The layout, the styles and the values weigh together, as at a start: two stacks of twelve long texts are
+    // within the limits of a tree and above the weight.
+    let texts: Vec<serde_json::Value> = (0..12)
+        .map(|_| json!({ "type": "text", "value": "x".repeat(200) }))
+        .collect();
+    let mut heavy = arrived();
+    heavy["layout"]["lockScreen"]["children"] = json!([
+        { "type": "vstack", "children": texts },
+        { "type": "vstack", "children": texts },
+        { "type": "text", "bind": "ask" },
+    ]);
+    assert_eq!(refused(heavy), Err("PAYLOAD_TOO_LARGE".into()));
+}
+
+#[test]
+fn req_c_015_the_requests_after_a_replace_are_checked_against_it() {
+    // REQ-C-015
+    use liveactivity::{
+        LayoutEndInput, LayoutReplaceInput, LayoutSnapshot, LayoutStartInput, LayoutUpdateInput,
+        Validate,
+    };
+    let start: LayoutStartInput = liveactivity::parse_request(
+        "start_layout",
+        json!({
+            "activityKey": "delivery:7", "schemaVersion": 2, "fallback": "notification",
+            "layout": { "lockScreen": { "type": "vstack", "children": [
+                { "type": "text", "bind": "eta", "style": "big" },
+                { "type": "progress", "bind": "done" } ] } },
+            "styles": { "big": { "weight": "bold" } },
+            "snapshot": { "revision": 0, "values": { "eta": "6 min", "done": 0.2 } },
+            "android": { "visibility": "public" },
+        }),
+    )
+    .unwrap();
+    let replace: LayoutReplaceInput =
+        liveactivity::parse_request("replace_layout", arrived()).unwrap();
+    let snapshot = |values: serde_json::Value| -> LayoutSnapshot {
+        serde_json::from_value(json!({ "revision": 5, "values": values })).unwrap()
+    };
+    let riding = snapshot(json!({ "eta": "2 min", "done": 0.7 }));
+    let asking = snapshot(json!({ "ask": "How was it?" }));
+
+    // Before the replace an update keeps the start's keys.
+    let id = replace.id.clone();
+    assert_eq!(
+        start.validate_update(&LayoutUpdateInput::new(&id, riding.clone())),
+        Ok(())
+    );
+    assert_eq!(
+        start
+            .validate_update(&LayoutUpdateInput::new(&id, asking.clone()))
+            .unwrap_err()
+            .code,
+        "INVALID_INPUT"
+    );
+
+    // The start as the activity is after the replace: its layout, styles and values are the replace's, and what
+    // the start said beside them stays.
+    let replaced = start.replaced_by(&replace);
+    assert_eq!(replaced.validate(), Ok(()));
+    assert_eq!(replaced.layout, replace.layout);
+    assert_eq!(replaced.styles, replace.styles);
+    assert_eq!(replaced.snapshot, replace.snapshot);
+    assert_eq!(
+        (
+            &replaced.activity_key,
+            &replaced.fallback,
+            &replaced.android
+        ),
+        (&start.activity_key, &start.fallback, &start.android)
+    );
+
+    // An update and the last content of an end are then checked against the replace.
+    assert_eq!(
+        replaced.validate_update(&LayoutUpdateInput::new(&id, asking.clone())),
+        Ok(())
+    );
+    assert_eq!(
+        replaced
+            .validate_update(&LayoutUpdateInput::new(&id, riding.clone()))
+            .unwrap_err()
+            .code,
+        "INVALID_INPUT"
+    );
+    let mut end = LayoutEndInput::immediate(&id);
+    end.snapshot = Some(asking);
+    assert_eq!(replaced.validate_end(&end), Ok(()));
+    end.snapshot = Some(riding);
+    assert_eq!(
+        replaced.validate_end(&end).unwrap_err().code,
+        "INVALID_INPUT"
+    );
+}

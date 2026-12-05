@@ -72,6 +72,7 @@ impl Plugin {
             "list" => answer(live.list().await?),
             "start_layout" => answer(live.start_layout(parse_request(name, input)?).await?),
             "update_layout" => answer(live.update_layout(parse_request(name, input)?).await?),
+            "replace_layout" => answer(live.replace_layout(parse_request(name, input)?).await?),
             "end_layout" => answer(live.end_layout(parse_request(name, input)?).await?),
             "list_layout" => answer(live.list_layout().await?),
             "write_image" => {
@@ -214,6 +215,11 @@ impl<B: LiveActivityBackend, D: Dialog> LiveActivityBackend for WithPermissionDi
 
     fn update_layout(&self, input: LayoutUpdateInput) -> BackendFuture<'_, LayoutActivityRecord> {
         self.inner.update_layout(input)
+    }
+
+    // A command that is not handed on answers the interface's default, `UNSUPPORTED_FEATURE`.
+    fn replace_layout(&self, input: LayoutReplaceInput) -> BackendFuture<'_, LayoutActivityRecord> {
+        self.inner.replace_layout(input)
     }
 
     fn end_layout(&self, input: LayoutEndInput) -> BackendFuture<'_, LayoutActivityRecord> {
@@ -467,7 +473,9 @@ start after the end, and `sync_events`.
 - [ ] The plugin's types are `liveactivity::contract::*`, not copies.
 - [ ] Every command of the contract has a handler: `capabilities`, `permissions`,
       `request_permissions`, `start`, `update`, `end`, `list`, `start_layout`, `update_layout`,
-      `end_layout`, `list_layout`, `write_image`, `push_tokens`, `sync_events`.
+      `replace_layout`, `end_layout`, `list_layout`, `write_image`, `push_tokens`, `sync_events`.
+- [ ] A backend that wraps another hands every method on, the ones with a default too: a default
+      answers `UNSUPPORTED_FEATURE` in place of the backend inside.
 - [ ] Requests that arrive as JSON go through `parse_request`.
 - [ ] Errors reach the application with their `code` and `message` unchanged.
 - [ ] One `LiveActivity` is built at setup, with the sink, and kept in application state.

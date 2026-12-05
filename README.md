@@ -102,6 +102,7 @@ cargo run -p liveactivity --example features --features testkit
 | [Connect](#connect) | `LiveActivity::builder()` | ✓ | ✓ |
 | [Progress and timer](#progress-and-timer-activities) | `start`, `update`, `end`, `list` | ✓ | ✓ |
 | [Layouts](#layout-activities) | `start_layout`, `update_layout`, `end_layout`, `list_layout` | ✓ | ✓ projected onto a notification |
+| [Another layout while it runs](#another-layout-while-it-runs) | `replace_layout`, `LayoutActivity::replace` | ✓ | ✓ another notification style where the device changes styles |
 | [An activity by its key](#an-activity-by-its-key) | `activity`, `layout_activity` | ✓ | ✓ |
 | [Buttons and taps](#buttons-and-taps) | a `button` node, `Event::Action` | ✓ from iOS 17.2; the label alone before | ✓ up to three |
 | [Toggles](#toggles-and-staleness) | a `toggle` node, `ActionEvent.on` | ✓ a switch, from iOS 17.2 | ✓ an action, with a check mark while on |
@@ -201,7 +202,7 @@ one activity, and their calls run one at a time.
 
 ### Layout activities
 
-A tree of nodes, fixed at start, and values that updates replace. iOS draws
+A tree of nodes and values that updates replace. iOS draws
 the tree on the Lock Screen and in the Dynamic Island; Android projects it
 onto a notification and names what it left out in the record's
 `degraded_features`. The nodes and styles are in
@@ -234,6 +235,40 @@ On the Lock Screen the card has no margin and shows a narrower layout in its
 middle: give the root a padding, and a node that should reach an edge a frame
 of infinite width
 ([placement](docs/contract.md#placement-on-the-lock-screen)).
+
+### Another layout while it runs
+
+An update sends values of the layout the activity has. A replace brings another
+layout, with the values of that layout.
+
+```rust
+// What the delivery shows once it arrived: another tree, bound to a value of its own.
+let arrived = Layout::new(vstack([
+    text("At the door"),
+    button("rate", text(Bound::key("ask"))),
+]));
+let values = values! { "ask" => "Rate the delivery" }.into_inner();
+let card = live.layout_activity("delivery:7");
+card.replace(|id, revision| {
+    LayoutReplaceInput::new(id, arrived, LayoutSnapshot::new(revision, values))
+})
+.await?;
+
+// After it an update sends values of the new layout.
+let values = values! { "ask" => "Thank you" }.into_inner();
+card.update(|id, revision| LayoutUpdateInput::new(id, LayoutSnapshot::new(revision, values)))
+    .await?;
+```
+
+`live.replace_layout(LayoutReplaceInput)` is the command itself, with the
+record's `id` and a revision. The styles come with the layout: set `styles`
+where its nodes name some. On iOS the new layout travels with the content: the
+widget extension is built again with this version, or it keeps drawing the
+start's layout, and after a replace a server's push brings the layout again
+(`Message::replace`, [docs/server-push.md](docs/server-push.md)). On Android a
+layout that takes another notification style needs a device that changes styles
+(`capabilities().android_presentation`), and is `UNSUPPORTED_FEATURE` elsewhere
+([replace_layout](docs/contract.md#replace_layout)).
 
 ### Buttons and taps
 

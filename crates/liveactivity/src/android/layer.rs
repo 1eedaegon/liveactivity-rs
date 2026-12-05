@@ -4,8 +4,8 @@
 
 use super::{AndroidFiles, LiveUpdateBackend};
 use crate::{
-    Error, LayoutEndInput, LayoutUpdateInput, Result, Validate,
-    push::layer::{Layer, Wire},
+    Error, LayoutEndInput, LayoutReplaceInput, LayoutSnapshot, LayoutUpdateInput, Result, Validate,
+    push::layer::{Laid, Layer, Wire},
 };
 use liveupdate::{Driver, ErrorCode, push::outcome};
 use serde::{Deserialize, Serialize};
@@ -26,11 +26,13 @@ impl<D: Driver + 'static> LiveUpdateBackend<D> {
         let Some(wire) = Wire::read(member) else {
             return "{}".to_owned();
         };
-        let (command, key, revision) = (
-            wire.command.clone(),
-            wire.activity_key.clone(),
-            wire.revision(),
-        );
+        // A replace is reported as the update it is to the AAR, whose event store takes a start, an update and an
+        // end.
+        let command = match wire.command.as_str() {
+            "replace" => "update".to_owned(),
+            command => command.to_owned(),
+        };
+        let (key, revision) = (wire.activity_key.clone(), wire.revision());
         // An outcome that the AAR's event store refuses would be lost the same way, unexplained.
         if !storable(&key, revision) {
             return "{}".to_owned();
@@ -75,21 +77,52 @@ impl<D: Driver + 'static> LiveUpdateBackend<D> {
                 };
                 Ok(layouts.update(&self.engine, input)?.id)
             }
-            Layer::End { snapshot, policy } => {
+            Layer::Replace(input) => {
+                input.validate()?;
+                let input = LayoutReplaceInput {
+                    id: live()?,
+                    ..*input
+                };
+                Ok(layouts.replace_layout(&self.engine, input)?.id)
+            }
+            Layer::End {
+                snapshot,
+                policy,
+                layout,
+            } => {
                 let input = LayoutEndInput {
                     id: key.clone(),
                     policy,
                     snapshot,
                 };
                 input.validate()?;
+                let replace = last_as_a_replace(&key, layout, input.snapshot.as_ref())?;
                 let input = LayoutEndInput {
                     id: live()?,
                     ..input
                 };
-                Ok(layouts.end(&self.engine, input)?.id)
+                Ok(layouts.end_with(&self.engine, input, replace)?.id)
             }
         }
     }
+}
+
+/// The last content of an end that comes with its layout, as the replace it is taken as before the end, checked as
+/// one.
+fn last_as_a_replace(
+    key: &str,
+    layout: Option<Laid>,
+    last: Option<&LayoutSnapshot>,
+) -> Result<Option<LayoutReplaceInput>> {
+    let (Some((layout, styles)), Some(last)) = (layout, last) else {
+        return Ok(None);
+    };
+    let replace = LayoutReplaceInput {
+        styles,
+        ..LayoutReplaceInput::new(key, *layout, last.clone())
+    };
+    replace.validate()?;
+    Ok(Some(replace))
 }
 
 /// The largest revision the AAR's event store takes, as JSON's safe integers.

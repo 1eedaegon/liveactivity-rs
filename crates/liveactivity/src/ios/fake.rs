@@ -42,6 +42,9 @@ pub(crate) struct Entry {
     pub(crate) listed: bool,
     /// What the system could not show of it.
     pub(crate) degraded: Vec<String>,
+    /// The layout of the content, which a replace brings and every later content carries. The start's is in the
+    /// attributes, and the start's content has none.
+    pub(crate) document: Option<activitykit::Layout>,
 }
 
 #[derive(Default)]
@@ -304,6 +307,7 @@ impl Kit for FakeKit {
                 relevance: start.relevance,
                 listed: true,
                 degraded: Vec::new(),
+                document: None,
             });
             guard.starts.push(start);
             Ok(adopt(&book, &mut guard, &id, &key))
@@ -422,7 +426,17 @@ impl Handle for FakeHandle {
                     "The activity is no longer available.".into(),
                 ));
             };
+            // The content an update gives the activity: its values, with the layout it replaces, or else the
+            // one the content carries. Content with another layout is other content, also at the same revision:
+            // a replace at the revision of an activity that never took one, whatever layout it brings.
+            let document = update.layout.clone().or_else(|| entry.document.clone());
+            if update.revision == entry.revision && document != entry.document {
+                return Err(Error::Conflict(
+                    "This revision already contains different state.".into(),
+                ));
+            }
             if takes(entry, update.revision, &update.values, update.stale_at)? {
+                entry.document = document;
                 entry.revision = update.revision;
                 entry.values = update.values.clone();
                 entry.stale_at = update.stale_at;

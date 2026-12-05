@@ -25,6 +25,7 @@ its own commands, and neither sees the other's activities.
 | `list` | `live.list()` | none | `Vec<ActivityRecord>` |
 | `start_layout` | `live.start_layout(LayoutStartInput)` | `LayoutStartInput` | `LayoutActivityRecord` |
 | `update_layout` | `live.update_layout(LayoutUpdateInput)` | `LayoutUpdateInput` | `LayoutActivityRecord` |
+| `replace_layout` | `live.replace_layout(LayoutReplaceInput)` | `LayoutReplaceInput` | `LayoutActivityRecord` |
 | `end_layout` | `live.end_layout(LayoutEndInput)` | `LayoutEndInput` | `LayoutActivityRecord` |
 | `list_layout` | `live.list_layout()` | none | `Vec<LayoutActivityRecord>` |
 | `write_image` | `live.write_image(name, png)` | `ImageInput` | nothing |
@@ -33,10 +34,11 @@ its own commands, and neither sees the other's activities.
 | `open_promotion_settings` | `live.open_promotion_settings()` | none | nothing |
 
 Every call is a future and answers `liveactivity::Result<T>`. `LiveActivity` checks `start`,
-`update`, `end`, the three layout requests and `write_image` before the backend sees them, so an
+`update`, `end`, the four layout requests and `write_image` before the backend sees them, so an
 invalid request is `INVALID_INPUT` or `PAYLOAD_TOO_LARGE` on every backend.
 
-`parse_request` reads `start`, `update`, `end`, `start_layout`, `update_layout` and `end_layout`.
+`parse_request` reads `start`, `update`, `end`, `start_layout`, `update_layout`, `replace_layout` and
+`end_layout`.
 `validate_request(command, json)` checks one without calling a backend; any other command name is
 `INVALID_INPUT`.
 
@@ -266,7 +268,8 @@ The answer is a `LayoutActivityRecord`. It has no `template` and does not repeat
 | `scheduled` | Optional. A time to start at instead of now, and the alert shown then: see [A scheduled start](#a-scheduled-start) |
 | `push` | Optional. `"token"` or `{ "channel": "<base64 id>" }` (iOS 18): what the activity asks ActivityKit for. Android ignores it. In Rust it is `LayoutPush::Token` or `LayoutPush::Channel(id)` |
 
-The layout and the styles are fixed at start. An update sends values only.
+The layout and the styles are the start's until a [`replace_layout`](#replace_layout) brings
+others. An update sends values only.
 
 #### Options of a start on Android
 
@@ -401,7 +404,9 @@ application does not run:
 
 An update replaces the whole map. It must have exactly the keys of the start, and each key keeps
 its JSON type (string, number or boolean); otherwise it is `INVALID_INPUT`. The values are checked
-again against the layout and the styles of the start, bound style members included.
+again against the layout and the styles of the start, bound style members included. After a
+[`replace_layout`](#replace_layout) the keys, the types, the layout and the styles are that
+replace's.
 `LayoutStartInput::validate_update` and `validate_end` apply that check to a start and the request
 after it.
 
@@ -431,6 +436,62 @@ the record names `alert.sound`.
 
 In Rust: `LayoutUpdateInput::new(id, snapshot)`, then set `alert` to `Alert::new(title, body)`,
 with `.with_sound(name)` for a sound.
+
+### replace_layout
+
+```json
+{ "id": "9B1D4C70-2E5A-4F0B-8C3D-7A6E5F4D3C2B",
+  "layout": { "lockScreen": { "type": "vstack", "children": [
+    { "type": "text", "value": "At the door" },
+    { "type": "button", "actionId": "rate", "child": { "type": "text", "bind": "ask" } } ] } },
+  "snapshot": { "revision": 4, "values": { "ask": "Rate the delivery" } } }
+```
+
+A replace brings another layout for the activity that runs, with every value of that layout. The
+request is an update's (`id`, `snapshot`, optionally `alert`) with a `layout` and, optionally,
+`styles`, as a start has them.
+
+| Member | Rule |
+| --- | --- |
+| `layout` | Required. The whole [layout](#layout): every region again, not a part of one |
+| `styles` | Optional. The styles of the new layout. Without it the activity has none: the styles before do not stay |
+| `snapshot` | The values of the new layout at a higher revision. They need not have the keys or the types of the values before |
+| `alert` | Optional, as an [update's](#update_layout) |
+
+It is checked as the content of a start: the rules of the layout and of the styles, every
+reference to a value, and the [weight](#payload-weight) of the layout, the styles and the values
+together. Its revision follows the rule of an update. The layout is part of the content: the same
+replace again answers the record, and a replace at the revision of an activity that never took one
+is `CONFLICT`, whatever layout it brings, since the content of a start has no layout of its own.
+
+After a replace the activity shows the new layout. An update and the last content of an end are
+checked against it, and keep the keys and the types of the replace's values. What the start said
+beside its layout stays: the key, the fallback, the options of each platform and what it asked of
+pushes. The same start again still answers the running activity, whatever it shows now. A record
+names in `degradedFeatures` what the platform left out of the layout it shows.
+
+On iOS the new layout travels in the content state: ActivityKit never changes the attributes of a
+running activity, where the start's layout stays. The widget draws the content's layout where it
+has one, and the engine carries the layout shown into each later update and into an end with
+content, so an update goes on sending values. The card takes the new layout's height, and the
+change is drawn as any update is. The content of a replace, of each update after it and of an end
+with content is checked with its layout against 3900 bytes (`PAYLOAD_TOO_LARGE`), whatever the
+start weighed: ActivityKit counts the content alone, and drops a larger one without an error. A
+widget extension built from activitykit before 1.1.0 passes over the content's layout and draws the
+start's with the new values: build the extension again with the crate. A server's push is the whole
+content on iOS, so after a replace each push that brings content brings the layout again
+([docs/server-push.md](server-push.md#3-the-server-makes-a-message)).
+
+On Android the notification's style follows from the layout. A replace whose layout projects to
+another style than the activity shows needs a device that changes styles
+(`capabilities().androidPresentation.styleChange`); elsewhere it is `UNSUPPORTED_FEATURE` and the
+activity stays as it was. A tap on a button or a toggle of a layout that was replaced still comes
+as an event, for the last 32 such actions; such a toggle asks for no state.
+
+A backend without the command answers `UNSUPPORTED_FEATURE`.
+
+In Rust: `LayoutReplaceInput::new(id, layout, snapshot)`, then set `styles` and `alert`. By its
+key, `live.layout_activity(key).replace(|id, revision| ..)` beside `.update(..)`.
 
 ### An Android content
 
@@ -676,7 +737,7 @@ Android backend cannot ask (`UNSUPPORTED_FEATURE`); a host that has an Activity 
   runs, a start with the same key and the same request answers that activity, with the same `id`. A
   different request under that key is `CONFLICT`. After the activity ended, the key starts a new
   activity with a new `id`.
-- **Handle.** Updates and ends take the `id` of the record. An `id` of one version is `NOT_FOUND`
+- **Handle.** Updates, replaces and ends take the `id` of the record. An `id` of one version is `NOT_FOUND`
   for the other version's commands.
 - **Revision.** A higher revision replaces the content. A lower one is `STALE_REVISION`. The same
   revision with the same content changes nothing and answers the record; with other content it is
@@ -1214,13 +1275,18 @@ weight(object)  = 2 + sum over the members of (UTF-8 byte length of key + 3 + we
 ```
 
 At start, `weight(layout) + weight(styles) + weight(snapshot.values)` is at most 3584; a request
-without `styles` counts 2 for them. In an update `weight(values)` alone is at most 3584, and the sum
-with the layout and the styles of the start is checked again. Over the limit the request is
-`PAYLOAD_TOO_LARGE`. The weight is checked last: a request that also breaks another rule is
-`INVALID_INPUT`. `liveactivity::weight` computes it.
+without `styles` counts 2 for them. A replace weighs its own layout, styles and values, as a start
+does. In an update `weight(values)` alone is at most 3584, and the sum with the layout and the
+styles the activity shows is checked again. Over the limit the request is `PAYLOAD_TOO_LARGE`. The
+weight is checked last: a request that also breaks another rule is `INVALID_INPUT`.
+`liveactivity::weight` computes it.
 
-The weight is an estimate. On iOS the encoded payload is checked as well, at 4096 bytes, so text
-full of quotes, slashes or control characters can fail below the limit.
+The weight is an estimate. On iOS the encoded payload is checked as well, so text full of quotes,
+slashes or control characters can fail below the limit: a start's attributes and content together
+at 4096 bytes, and the content of an update or of an end on its own, with the layout of a replace
+where the activity shows one, at 3900 bytes (activitykit 1.1.0; before, an update was counted with
+the attributes). ActivityKit takes about 4096 bytes of each, and drops an update's content of about
+4000 bytes or more without an error.
 
 ## What Android shows
 

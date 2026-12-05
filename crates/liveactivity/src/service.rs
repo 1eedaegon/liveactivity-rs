@@ -1,7 +1,8 @@
 use crate::{
     ActivityRecord, BackendContext, Capabilities, EndInput, EventSink, LayoutActivityRecord,
-    LayoutEndInput, LayoutStartInput, LayoutUpdateInput, LiveActivityBackend, PermissionKind,
-    Permissions, PushTokens, Result, StartInput, UpdateInput, Validate, check_image,
+    LayoutEndInput, LayoutReplaceInput, LayoutStartInput, LayoutUpdateInput, LiveActivityBackend,
+    PermissionKind, Permissions, PushTokens, Result, StartInput, UpdateInput, Validate,
+    check_image,
 };
 use std::sync::Arc;
 
@@ -129,6 +130,13 @@ impl LiveActivity {
     pub async fn update_layout(&self, input: LayoutUpdateInput) -> Result<LayoutActivityRecord> {
         input.validate()?;
         self.backend.update_layout(input).await
+    }
+
+    /// Replaces the layout of a layout activity, with the values of the new layout. After it an update sends
+    /// values of that layout.
+    pub async fn replace_layout(&self, input: LayoutReplaceInput) -> Result<LayoutActivityRecord> {
+        input.validate()?;
+        self.backend.replace_layout(input).await
     }
 
     /// Ends a layout activity, with final content when the input has it.

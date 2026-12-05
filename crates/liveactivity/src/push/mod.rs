@@ -37,8 +37,9 @@ pub use ::reqwest;
 #[cfg_attr(docsrs, doc(cfg(feature = "server")))]
 pub use send::{Apns, ApnsKey, Delivery, Fcm, FcmAccount, SendError, Sender, SenderBuilder};
 
-use crate::{Alert, EndPolicy, Error, LayoutSnapshot, LayoutStartInput, Result};
+use crate::{Alert, EndPolicy, Error, Layout, LayoutSnapshot, LayoutStartInput, Result, Style};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// What a push does to an activity, named by the activity's key, which the server knows: the device makes the
 /// activity's id. Each platform's [`Request`] is made of it.
@@ -50,7 +51,9 @@ pub struct Message {
     alert: Option<Alert>,
     priority: Priority,
     final_content: Option<LayoutSnapshot>,
+    final_layout: Option<Box<Layout>>,
     policy: Option<EndPolicy>,
+    styles: Option<BTreeMap<String, Style>>,
     sent_at: Option<u64>,
 }
 
@@ -61,6 +64,10 @@ enum Event {
         input: Box<LayoutStartInput>,
     },
     Update(Box<LayoutSnapshot>),
+    Replace {
+        layout: Box<Layout>,
+        snapshot: Box<LayoutSnapshot>,
+    },
     End,
 }
 
@@ -72,7 +79,9 @@ impl Message {
             alert: None,
             priority: Priority::Now,
             final_content: None,
+            final_layout: None,
             policy: None,
+            styles: None,
             sent_at: None,
         }
     }
@@ -96,6 +105,38 @@ impl Message {
     /// above the one it shows and drops the rest. The server owns the revisions of an activity it pushes to.
     pub fn update(key: impl Into<String>, snapshot: LayoutSnapshot) -> Self {
         Self::new(Event::Update(Box::new(snapshot)), key.into())
+    }
+
+    /// A replace of the layout that the activity shows, with every value of the new layout at the next revision of
+    /// the activity, and with [`styles`](Self::styles) where its nodes name some. After it the activity takes
+    /// updates of these values. On iOS a pushed content is whole: every later push to that activity is a replace
+    /// with the layout again, or iOS draws the start's.
+    pub fn replace(key: impl Into<String>, layout: Layout, snapshot: LayoutSnapshot) -> Self {
+        Self::new(
+            Event::Replace {
+                layout: Box::new(layout),
+                snapshot: Box::new(snapshot),
+            },
+            key.into(),
+        )
+    }
+
+    /// The styles of a layout, by token: of a replace's, or of the one that the last content of an end comes
+    /// with.
+    pub fn styles(self, styles: BTreeMap<String, Style>) -> Self {
+        Self {
+            styles: Some(styles),
+            ..self
+        }
+    }
+
+    /// The layout that the last content of an end comes with: one push in place of a replace and an end. On iOS
+    /// a pushed content is whole, so after a replace the last content of an end needs its layout again.
+    pub fn layout(self, layout: Layout) -> Self {
+        Self {
+            final_layout: Some(Box::new(layout)),
+            ..self
+        }
     }
 
     /// An end, with the content the activity shows unless [`snapshot`](Self::snapshot) gives the last, and the
@@ -156,6 +197,21 @@ impl Message {
             return Err(Error::new(
                 "INVALID_INPUT",
                 "The last content and the policy belong to an end.",
+            ));
+        }
+        let ends_with_content = matches!(self.event, Event::End) && self.final_content.is_some();
+        if self.final_layout.is_some() && !ends_with_content {
+            return Err(Error::new(
+                "INVALID_INPUT",
+                "A layout comes with the last content of an end.",
+            ));
+        }
+        let has_a_layout =
+            matches!(self.event, Event::Replace { .. }) || self.final_layout.is_some();
+        if self.styles.is_some() && !has_a_layout {
+            return Err(Error::new(
+                "INVALID_INPUT",
+                "The styles belong to the layout of a replace or of an end's last content.",
             ));
         }
         match target {

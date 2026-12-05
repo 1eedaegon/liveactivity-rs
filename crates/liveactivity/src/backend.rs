@@ -1,7 +1,7 @@
 use crate::{
     ActivityRecord, BackendContext, Capabilities, EndInput, Error, LayoutActivityRecord,
-    LayoutEndInput, LayoutStartInput, LayoutUpdateInput, PermissionKind, Permissions, PushTokens,
-    Result, StartInput, UpdateInput,
+    LayoutEndInput, LayoutReplaceInput, LayoutStartInput, LayoutUpdateInput, PermissionKind,
+    Permissions, PushTokens, Result, StartInput, UpdateInput,
 };
 use std::{future::Future, pin::Pin, sync::Arc};
 
@@ -59,6 +59,13 @@ pub trait LiveActivityBackend: Send + Sync + 'static {
     fn update_layout(&self, input: LayoutUpdateInput) -> BackendFuture<'_, LayoutActivityRecord> {
         let _ = input;
         unsupported("This backend draws no layouts.")
+    }
+
+    /// Replaces the layout of a layout activity, with its values. The default replaces none: a backend that has
+    /// no such command says so.
+    fn replace_layout(&self, input: LayoutReplaceInput) -> BackendFuture<'_, LayoutActivityRecord> {
+        let _ = input;
+        unsupported("This backend replaces no layout.")
     }
 
     /// Ends a layout activity. The default draws no layouts.
@@ -135,6 +142,10 @@ impl<T: LiveActivityBackend + ?Sized> LiveActivityBackend for Arc<T> {
 
     fn update_layout(&self, input: LayoutUpdateInput) -> BackendFuture<'_, LayoutActivityRecord> {
         (**self).update_layout(input)
+    }
+
+    fn replace_layout(&self, input: LayoutReplaceInput) -> BackendFuture<'_, LayoutActivityRecord> {
+        (**self).replace_layout(input)
     }
 
     fn end_layout(&self, input: LayoutEndInput) -> BackendFuture<'_, LayoutActivityRecord> {

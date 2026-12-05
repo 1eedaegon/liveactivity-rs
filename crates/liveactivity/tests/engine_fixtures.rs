@@ -5,7 +5,8 @@
 //! that version's Swift sources and cannot run itself.
 
 use liveactivity::{
-    Error, LayoutEndInput, LayoutStartInput, LayoutUpdateInput, Validate, validate_request, weight,
+    Error, LayoutEndInput, LayoutReplaceInput, LayoutStartInput, LayoutUpdateInput, Validate,
+    validate_request, weight,
 };
 use serde_json::Value;
 use std::{
@@ -377,6 +378,47 @@ fn req_i_016_the_engine_links_activitykit_weakly() {
 }
 
 #[test]
+fn req_i_020_the_engine_carries_a_replaced_layout_in_the_content() {
+    // REQ-I-020
+    // Since activitykit 1.1.0 the content state may carry a layout, the widget draws it before the attributes',
+    // and an update's content is checked alone against 3900 bytes.
+    let swift = |file: &str| {
+        fs::read_to_string(engine().join("swift/Sources").join(file))
+            .unwrap_or_else(|_| panic!("activitykit ships {file}"))
+    };
+    let requests = swift("ActivityKitShared/LayoutRequests.swift");
+    assert!(
+        requests.contains("state.document ?? document"),
+        "the content's layout is drawn before the attributes'"
+    );
+    assert!(
+        swift("ActivityKitShared/Validation.swift").contains("stateBytes = 3900"),
+        "the content state of an update is checked alone"
+    );
+    assert!(
+        requests.contains("Activity state exceeds 3900 bytes"),
+        "and a larger one is refused before ActivityKit drops it"
+    );
+    let (_, version) = package("activitykit");
+    let parts: Vec<u64> = version
+        .split('.')
+        .map(|part| part.parse().unwrap())
+        .collect();
+    assert!(parts >= vec![1, 1, 0], "activitykit {version}");
+
+    // The documents say where the layout travels, the size and what an older widget draws.
+    let crate_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let contract = fs::read_to_string(crate_root.join("docs/contract.md")).unwrap();
+    for said in [
+        "3900 bytes",
+        "in the content state",
+        "activitykit before 1.1.0",
+    ] {
+        assert!(contract.contains(said), "the contract says {said:?}");
+    }
+}
+
+#[test]
 fn req_i_018_the_engines_widget_reads_standby_from_ios_18() {
     // REQ-I-018
     // From activitykit 0.9.0 to 1.0.3 the widget read StandBy's flag wherever it drew, and the WidgetKit of iOS 17
@@ -567,23 +609,49 @@ fn code(verdict: liveactivity::Result<()>) -> Option<String> {
     verdict.err().map(|error| error.code)
 }
 
+/// This crate's command for a request of the engine's. The engine has one command for an update: with a `layout` it
+/// replaces the layout (activitykit 1.1.0). This crate has two, and such a request is its `replace_layout`.
+fn command_here<'a>(command: &'a str, input: &Value) -> &'a str {
+    if command == "update_layout" && input.get("layout").is_some() {
+        "replace_layout"
+    } else {
+        command
+    }
+}
+
 #[test]
 fn req_c_005_the_engines_fixtures_get_the_same_verdict_here() {
     // REQ-C-005
     let fixtures = fixtures();
     let (valid, invalid) = (cases(&fixtures, "valid"), cases(&fixtures, "invalid"));
     assert!(valid.len() >= 100 && invalid.len() >= 100);
+    let mut replaces = 0;
     for case in valid {
         let command = case["command"].as_str().unwrap();
-        let verdict = validate_request(command, case["input"].clone());
+        let here = command_here(command, &case["input"]);
+        let verdict = validate_request(here, case["input"].clone());
         assert_eq!(code(verdict), None, "{}", case["name"]);
+        // What the engine takes as an update with a layout, this crate's `update_layout` refuses: a replace is a
+        // command of its own here (REQ-C-015).
+        if here != command {
+            let as_an_update = validate_request(command, case["input"].clone());
+            assert_eq!(
+                code(as_an_update).as_deref(),
+                Some("INVALID_INPUT"),
+                "{}",
+                case["name"]
+            );
+            replaces += 1;
+        }
     }
+    assert!(replaces >= 1, "the engine's fixtures have a replace");
     let mut taken = Vec::new();
     for case in invalid {
         let (name, command) = (
             case["name"].as_str().unwrap(),
             case["command"].as_str().unwrap(),
         );
+        let command = command_here(command, &case["input"]);
         let verdict = code(validate_request(command, case["input"].clone()));
         if TAKEN_HERE.contains(&name) {
             assert_eq!(verdict, None, "{name}");
@@ -615,6 +683,11 @@ fn req_c_005_the_valid_fixtures_read_into_the_typed_requests_and_weigh_the_same_
         let written = match case["command"].as_str().unwrap() {
             "start_layout" => {
                 let typed: LayoutStartInput = serde_json::from_value(input).unwrap();
+                assert_eq!(typed.validate(), Ok(()), "{name}");
+                serde_json::to_value(&typed).unwrap()
+            }
+            "update_layout" if input.get("layout").is_some() => {
+                let typed: LayoutReplaceInput = serde_json::from_value(input).unwrap();
                 assert_eq!(typed.validate(), Ok(()), "{name}");
                 serde_json::to_value(&typed).unwrap()
             }
@@ -651,7 +724,17 @@ fn after_its_start(case: &Value, request: &str) -> liveactivity::Result<()> {
     assert_eq!(code(validate_request("start_layout", start.clone())), None);
     let start: LayoutStartInput = serde_json::from_value(start).unwrap();
     let following = case[request].clone();
-    if request == "update" {
+    if request == "update" && following.get("layout").is_some() {
+        // The engine's update with a layout is this crate's replace, which stands on its own: its values follow
+        // its layout and not the start's. What comes after it is checked against the start as it is replaced.
+        validate_request("replace_layout", following.clone()).and_then(|()| {
+            let replace: LayoutReplaceInput = serde_json::from_value(following).unwrap();
+            let replaced = start.replaced_by(&replace);
+            replaced.validate()?;
+            let again = LayoutUpdateInput::new(&replace.id, replace.snapshot.clone());
+            replaced.validate_update(&again)
+        })
+    } else if request == "update" {
         validate_request("update_layout", following.clone()).and_then(|()| {
             let update: LayoutUpdateInput = serde_json::from_value(following).unwrap();
             start.validate_update(&update)

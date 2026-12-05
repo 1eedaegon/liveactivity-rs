@@ -4,9 +4,9 @@ use super::{
 };
 use crate::{
     ActivityRecord, BackendContext, BackendFuture, Capabilities, EndInput, Error, Event,
-    LayoutActivityRecord, LayoutEndInput, LayoutStartInput, LayoutUpdateInput, LiveActivityBackend,
-    PermissionKind, Permissions, PushToStartTokenEvent, PushTokens, Result, StartInput,
-    UpdateInput, tokens::TokenBook,
+    LayoutActivityRecord, LayoutEndInput, LayoutReplaceInput, LayoutStartInput, LayoutUpdateInput,
+    LiveActivityBackend, PermissionKind, Permissions, PushToStartTokenEvent, PushTokens, Result,
+    StartInput, UpdateInput, tokens::TokenBook,
 };
 use activitykit::ActivityKit;
 use std::{sync::OnceLock, thread};
@@ -144,6 +144,10 @@ impl LiveActivityBackend for ActivityKitBackend {
 
     fn update_layout(&self, input: LayoutUpdateInput) -> BackendFuture<'_, LayoutActivityRecord> {
         Box::pin(self.apple.update_layout(input))
+    }
+
+    fn replace_layout(&self, input: LayoutReplaceInput) -> BackendFuture<'_, LayoutActivityRecord> {
+        Box::pin(self.apple.replace_layout(input))
     }
 
     fn end_layout(&self, input: LayoutEndInput) -> BackendFuture<'_, LayoutActivityRecord> {

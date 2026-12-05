@@ -3678,3 +3678,549 @@ fn req_a_039_a_list_that_fails_after_the_drain_costs_no_drained_event() {
         "{delivered:?}"
     );
 }
+
+/// What the ride shows once it arrived: a text and a button of its own, bound to a value the ride never had.
+fn at_the_door(id: &str, revision: u64, ask: &str) -> liveactivity::LayoutReplaceInput {
+    liveactivity::parse_request(
+        "replace_layout",
+        serde_json::json!({
+            "id": id,
+            "layout": { "lockScreen": { "type": "vstack", "children": [
+                { "type": "text", "value": "At the door" },
+                { "type": "text", "bind": "ask" },
+                { "type": "button", "actionId": "rate", "child": { "type": "text", "value": "Rate" } },
+            ] } },
+            "snapshot": { "revision": revision, "values": { "ask": ask } },
+        }),
+    )
+    .unwrap()
+}
+
+fn asking(id: &str, revision: u64, ask: &str) -> liveactivity::LayoutUpdateInput {
+    liveactivity::parse_request(
+        "update_layout",
+        serde_json::json!({ "id": id, "snapshot": { "revision": revision, "values": { "ask": ask } } }),
+    )
+    .unwrap()
+}
+
+/// The texts of a posted snapshot, as one string to look into.
+fn posted_text(driver: &MemoryDriver, id: &str) -> String {
+    serde_json::to_string(&driver.posted(id)).unwrap()
+}
+
+#[test]
+fn req_c_015_a_backend_without_the_command_answers_unsupported_feature() {
+    // REQ-C-015
+    let live = LiveActivity::builder()
+        .backend(MemoryBackend::new())
+        .build()
+        .unwrap();
+    // The request is the contract's, and the backend has no such command: the interface's default answers.
+    let answer = block_on(live.replace_layout(at_the_door("memory-1", 1, "Rate the ride")));
+    assert_eq!(answer.unwrap_err().code, "UNSUPPORTED_FEATURE");
+    // A request outside the contract reaches no backend.
+    let mut wrong = at_the_door("memory-1", 1, "Rate the ride");
+    wrong.snapshot.values.clear();
+    assert_eq!(
+        block_on(live.replace_layout(wrong)).unwrap_err().code,
+        "INVALID_INPUT"
+    );
+}
+
+#[test]
+fn req_a_041_a_replace_projects_the_new_layout_and_updates_keep_it() {
+    // REQ-A-041
+    let files = app_files("replace-layout");
+    // A device that changes styles: the ride's bar gives the progress style, and what replaces it has none.
+    let driver = MemoryDriver::offering(|offered| offered.style_change = true);
+    let on_the_files = |driver: &MemoryDriver| {
+        connect(
+            LiveUpdateBackend::new(driver.clone())
+                .with_files(liveactivity::android::AndroidFiles::new("Mochi", &files)),
+        )
+    };
+    let (live, _events) = on_the_files(&driver);
+    let record = block_on(live.start_layout(ride("ride:7", None))).unwrap();
+    assert!(posted_text(&driver, &record.id).contains("6 min"));
+
+    // The replace draws the new layout with its values, which have another key than the ride's.
+    let replaced =
+        block_on(live.replace_layout(at_the_door(&record.id, 1, "Rate the ride"))).unwrap();
+    assert_eq!(
+        (replaced.id.as_str(), replaced.snapshot.revision),
+        (record.id.as_str(), 1)
+    );
+    assert_eq!(
+        replaced.snapshot.values["ask"],
+        liveactivity::Value::from("Rate the ride")
+    );
+    let shown = posted_text(&driver, &record.id);
+    assert!(
+        shown.contains("At the door") && shown.contains("Rate the ride"),
+        "{shown}"
+    );
+    assert!(!shown.contains("6 min"), "{shown}");
+    assert_eq!(
+        block_on(live.list_layout()).unwrap(),
+        vec![replaced.clone()]
+    );
+
+    // An update after it is checked against the replace's values and drawn with its layout.
+    let old_keys =
+        liveactivity::parse_request("update_layout", ride_update(&record.id, 2, None)).unwrap();
+    assert_eq!(
+        block_on(live.update_layout(old_keys)).unwrap_err().code,
+        "INVALID_INPUT"
+    );
+    let updated = block_on(live.update_layout(asking(&record.id, 2, "How was it?"))).unwrap();
+    assert_eq!(updated.snapshot.revision, 2);
+    let shown = posted_text(&driver, &record.id);
+    assert!(
+        shown.contains("At the door") && shown.contains("How was it?"),
+        "{shown}"
+    );
+
+    // The store keeps what the activity shows: a backend of a new process goes on with it.
+    drop(live);
+    let (again, _events) = on_the_files(&driver);
+    let later = block_on(again.update_layout(asking(&record.id, 3, "Still there?"))).unwrap();
+    assert_eq!(later.snapshot.revision, 3);
+    let shown = posted_text(&driver, &record.id);
+    assert!(
+        shown.contains("At the door") && shown.contains("Still there?"),
+        "{shown}"
+    );
+
+    // The start's request is the activity's own: the same start again answers it, whatever it shows.
+    let same = block_on(again.start_layout(ride("ride:7", None))).unwrap();
+    assert_eq!(
+        (same.id.as_str(), same.snapshot.revision),
+        (record.id.as_str(), 3)
+    );
+
+    // The last content of an end is checked against the layout shown.
+    let mut end = liveactivity::LayoutEndInput::immediate(&record.id);
+    end.snapshot = Some(ride_snapshot(4, "here", 1.0));
+    assert_eq!(
+        block_on(again.end_layout(end.clone())).unwrap_err().code,
+        "INVALID_INPUT"
+    );
+    end.snapshot = Some(asking(&record.id, 4, "Thanks").snapshot);
+    let ended = block_on(again.end_layout(end)).unwrap();
+    assert_eq!(
+        (ended.state, ended.snapshot.revision),
+        (ActivityState::Ended, 4)
+    );
+}
+
+#[test]
+fn req_a_041_a_replace_keeps_the_rules_of_a_revision() {
+    // REQ-A-041
+    let driver = MemoryDriver::offering(|offered| offered.style_change = true);
+    let (live, _events) = connect(LiveUpdateBackend::new(driver.clone()).with_files(
+        liveactivity::android::AndroidFiles::new("Mochi", app_files("replace-revisions")),
+    ));
+    let record = block_on(live.start_layout(ride("ride:7", None))).unwrap();
+    let id = record.id.as_str();
+    // A replace is content with a layout, and the start's content has none: at the start's own revision a replace
+    // is other content, also one that brings the start's layout and values again.
+    let started = ride("ride:7", None);
+    let the_same_again =
+        liveactivity::LayoutReplaceInput::new(id, started.layout.clone(), started.snapshot.clone());
+    assert_eq!(
+        block_on(live.replace_layout(the_same_again))
+            .unwrap_err()
+            .code,
+        "CONFLICT"
+    );
+    let replaced = block_on(live.replace_layout(at_the_door(id, 2, "Rate the ride"))).unwrap();
+
+    // The same revision with the same layout and values changes nothing and answers the record.
+    let posts = driver.lock().posts;
+    let again = block_on(live.replace_layout(at_the_door(id, 2, "Rate the ride"))).unwrap();
+    assert_eq!(again, replaced);
+    assert_eq!(driver.lock().posts, posts);
+    // With other values, or with another layout, it is a conflict.
+    assert_eq!(
+        block_on(live.replace_layout(at_the_door(id, 2, "Tip the driver")))
+            .unwrap_err()
+            .code,
+        "CONFLICT"
+    );
+    let mut other_layout = at_the_door(id, 2, "Rate the ride");
+    other_layout.layout = ride("ride:7", None).layout;
+    other_layout.snapshot = ride_snapshot(2, "6 min", 0.2);
+    assert_eq!(
+        block_on(live.replace_layout(other_layout))
+            .unwrap_err()
+            .code,
+        "CONFLICT"
+    );
+    // The layout is part of the content: the same values under another layout, or with styles, are other content.
+    let same_values: liveactivity::LayoutReplaceInput = liveactivity::parse_request(
+        "replace_layout",
+        serde_json::json!({
+            "id": id,
+            "layout": { "lockScreen": { "type": "vstack", "children": [
+                { "type": "text", "bind": "ask" },
+                { "type": "text", "value": "Thank you" },
+            ] } },
+            "snapshot": { "revision": 2, "values": { "ask": "Rate the ride" } },
+        }),
+    )
+    .unwrap();
+    assert_eq!(
+        block_on(live.replace_layout(same_values)).unwrap_err().code,
+        "CONFLICT"
+    );
+    let mut styled = at_the_door(id, 2, "Rate the ride");
+    styled.styles =
+        Some(serde_json::from_value(serde_json::json!({ "title": { "weight": "bold" } })).unwrap());
+    assert_eq!(
+        block_on(live.replace_layout(styled)).unwrap_err().code,
+        "CONFLICT"
+    );
+    // An update of the same revision and values names no layout: it is the content the activity has.
+    assert_eq!(
+        block_on(live.update_layout(asking(id, 2, "Rate the ride"))).unwrap(),
+        replaced
+    );
+    // A lower revision is stale.
+    assert_eq!(
+        block_on(live.replace_layout(at_the_door(id, 1, "Rate the ride")))
+            .unwrap_err()
+            .code,
+        "STALE_REVISION"
+    );
+    assert_eq!(driver.lock().posts, posts);
+
+    // An id that no activity has, a template's id and an ended activity are not found.
+    assert_eq!(
+        block_on(live.replace_layout(at_the_door("nobody", 3, "Rate the ride")))
+            .unwrap_err()
+            .code,
+        "NOT_FOUND"
+    );
+    let template =
+        block_on(live.start(StartInput::progress("job:1", "Job", "Running", 0.3))).unwrap();
+    assert_eq!(
+        block_on(live.replace_layout(at_the_door(&template.id, 3, "Rate the ride")))
+            .unwrap_err()
+            .code,
+        "NOT_FOUND"
+    );
+    block_on(live.end_layout(liveactivity::LayoutEndInput::immediate(id))).unwrap();
+    assert_eq!(
+        block_on(live.replace_layout(at_the_door(id, 3, "Rate the ride")))
+            .unwrap_err()
+            .code,
+        "NOT_FOUND"
+    );
+}
+
+#[test]
+fn req_a_041_another_style_needs_a_device_that_changes_styles() {
+    // REQ-A-041
+    // A device that keeps the style an activity shows: the ride's bar gave the progress style.
+    let driver = MemoryDriver::default();
+    let (live, _events) = connect(LiveUpdateBackend::new(driver.clone()).with_files(
+        liveactivity::android::AndroidFiles::new("Mochi", app_files("replace-style")),
+    ));
+    let record = block_on(live.start_layout(ride("ride:7", None))).unwrap();
+    let before = driver.posted(&record.id);
+    let posts = driver.lock().posts;
+    let refused = block_on(live.replace_layout(at_the_door(&record.id, 1, "Rate the ride")));
+    assert_eq!(refused.unwrap_err().code, "UNSUPPORTED_FEATURE");
+    // The activity and the store stay as they were: the ride's update is still the next content.
+    assert_eq!(driver.lock().posts, posts);
+    assert_eq!(driver.posted(&record.id), before);
+    assert_eq!(block_on(live.list_layout()).unwrap(), vec![record.clone()]);
+    let update =
+        liveactivity::parse_request("update_layout", ride_update(&record.id, 1, None)).unwrap();
+    assert_eq!(
+        block_on(live.update_layout(update))
+            .unwrap()
+            .snapshot
+            .revision,
+        1
+    );
+
+    // A layout of the same style replaces on that device too: another text beside the bar.
+    let same_style: liveactivity::LayoutReplaceInput = liveactivity::parse_request(
+        "replace_layout",
+        serde_json::json!({
+            "id": record.id,
+            "layout": { "lockScreen": { "type": "vstack", "children": [
+                { "type": "text", "value": "Almost there" },
+                { "type": "progress", "bind": "left" },
+            ] } },
+            "snapshot": { "revision": 2, "values": { "left": 0.9 } },
+        }),
+    )
+    .unwrap();
+    let replaced = block_on(live.replace_layout(same_style)).unwrap();
+    assert_eq!(replaced.snapshot.revision, 2);
+    assert!(posted_text(&driver, &record.id).contains("Almost there"));
+}
+
+#[test]
+fn req_a_041_a_tap_on_a_replaced_control_still_comes() {
+    // REQ-A-041
+    let driver = MemoryDriver::offering(|offered| offered.style_change = true);
+    let (live, taps) = connect(LiveUpdateBackend::new(driver.clone()).with_files(
+        liveactivity::android::AndroidFiles::new("Mochi", app_files("replace-taps")),
+    ));
+    let record = block_on(live.start_layout(ride("ride:7", None))).unwrap();
+    block_on(live.replace_layout(at_the_door(&record.id, 1, "Rate the ride"))).unwrap();
+    let _ = taps.try_iter().count();
+
+    // The button of the layout shown, the button of the layout that was replaced, and one that neither had.
+    driver.tap(&record.id, 1, "rate");
+    driver.tap(&record.id, 2, "pet");
+    driver.tap(&record.id, 3, "undeclared");
+    block_on(live.sync_events()).unwrap();
+    let tapped: Vec<String> = taps
+        .try_iter()
+        .filter_map(|event| match event {
+            Event::Action(action) => Some(action.action_id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(tapped, ["rate", "pet"]);
+
+    // A toggle of the layout shown asks for the other state than its value there.
+    let muting: liveactivity::LayoutReplaceInput = liveactivity::parse_request(
+        "replace_layout",
+        serde_json::json!({
+            "id": record.id,
+            "layout": { "lockScreen": { "type": "vstack", "children": [
+                { "type": "text", "value": "On the way back" },
+                { "type": "toggle", "actionId": "mute", "bind": "muted",
+                  "child": { "type": "text", "value": "Mute" } },
+            ] } },
+            "snapshot": { "revision": 2, "values": { "muted": false } },
+        }),
+    )
+    .unwrap();
+    block_on(live.replace_layout(muting)).unwrap();
+    let _ = taps.try_iter().count();
+    driver.tap(&record.id, 4, "mute");
+    block_on(live.sync_events()).unwrap();
+    let asked: Vec<(String, Option<bool>)> = taps
+        .try_iter()
+        .filter_map(|event| match event {
+            Event::Action(action) => Some((action.action_id, action.on)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(asked, [("mute".to_owned(), Some(true))]);
+
+    // The record names what Android left out of the layout it shows, as a start of that layout would.
+    let mut direct = ride("ride:8", None);
+    let shown = at_the_door(&record.id, 3, "Rate the ride");
+    direct.layout = shown.layout.clone();
+    direct.snapshot = shown.snapshot.clone();
+    let direct = block_on(live.start_layout(direct)).unwrap();
+    let replaced = block_on(live.replace_layout(shown)).unwrap();
+    assert_eq!(replaced.degraded_features, direct.degraded_features);
+
+    // A toggle that was replaced still reports its tap, and asks for no state: the layout shown has none of it.
+    let _ = taps.try_iter().count();
+    driver.tap(&record.id, 5, "mute");
+    block_on(live.sync_events()).unwrap();
+    let asked: Vec<(String, Option<bool>)> = taps
+        .try_iter()
+        .filter_map(|event| match event {
+            Event::Action(action) => Some((action.action_id, action.on)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(asked, [("mute".to_owned(), None)]);
+    let listed = block_on(live.list_layout()).unwrap();
+    let listed = listed.iter().find(|listed| listed.id == record.id).unwrap();
+    assert_eq!(listed.degraded_features, direct.degraded_features);
+}
+
+#[test]
+fn req_p_010_a_replace_by_push_runs_on_the_device() {
+    // REQ-P-010
+    use liveactivity::push::Message;
+    let driver = MemoryDriver::offering(|offered| {
+        offered.push = true;
+        offered.push_layer = true;
+        offered.style_change = true;
+    });
+    let backend = std::sync::Arc::new(LiveUpdateBackend::new(driver.clone()).with_files(
+        liveactivity::android::AndroidFiles::new("Mochi", app_files("replace-push")),
+    ));
+    let started: serde_json::Value = serde_json::from_str(&backend.push_layer(&layer_member(
+        &Message::start("ignored", ride("ride:7", None)),
+    )))
+    .unwrap();
+    let id = started["id"].as_str().unwrap().to_owned();
+
+    // A replace by the key: the device draws the new layout and answers the outcome of an update, which is what
+    // the AAR's event store takes.
+    let content = at_the_door("unused", 1, "Rate the ride");
+    let message = Message::replace("ride:7", content.layout.clone(), content.snapshot.clone());
+    let replaced: serde_json::Value =
+        serde_json::from_str(&backend.push_layer(&layer_member(&message))).unwrap();
+    assert_eq!(
+        (
+            replaced["command"].as_str(),
+            replaced["id"].as_str(),
+            replaced["revision"].as_u64()
+        ),
+        (Some("update"), Some(id.as_str()), Some(1))
+    );
+    assert!(replaced.get("code").is_none(), "{replaced}");
+    let shown = posted_text(&driver, &id);
+    assert!(
+        shown.contains("At the door") && shown.contains("Rate the ride"),
+        "{shown}"
+    );
+
+    // A pushed update after it keeps the layout: the device has it.
+    let asked = Message::update("ride:7", asking("unused", 2, "How was it?").snapshot);
+    let updated: serde_json::Value =
+        serde_json::from_str(&backend.push_layer(&layer_member(&asked))).unwrap();
+    assert!(updated.get("code").is_none(), "{updated}");
+    let shown = posted_text(&driver, &id);
+    assert!(
+        shown.contains("At the door") && shown.contains("How was it?"),
+        "{shown}"
+    );
+
+    // A repeat changes nothing, a stale one is refused, and a key without a live activity is not found.
+    let posts = driver.lock().posts;
+    let stale: serde_json::Value =
+        serde_json::from_str(&backend.push_layer(&layer_member(&message))).unwrap();
+    assert_eq!(stale["code"], "STALE_REVISION");
+    assert_eq!(driver.lock().posts, posts);
+    let nobody = Message::replace("ride:9", content.layout.clone(), content.snapshot.clone());
+    let missing: serde_json::Value =
+        serde_json::from_str(&backend.push_layer(&layer_member(&nobody))).unwrap();
+    assert_eq!(missing["code"], "NOT_FOUND");
+
+    // Members that do not belong to their command are refused: a replace without its layout, an update with one,
+    // and styles beside an update.
+    let member: serde_json::Value = serde_json::from_str(&layer_member(&message)).unwrap();
+    let outcome = |member: serde_json::Value| -> serde_json::Value {
+        serde_json::from_str(&backend.push_layer(&member.to_string())).unwrap()
+    };
+    let mut bare = member.clone();
+    bare.as_object_mut().unwrap().remove("layout");
+    assert_eq!(outcome(bare)["code"], "INVALID_INPUT");
+    let mut update_with_a_layout = member.clone();
+    update_with_a_layout["command"] = "update".into();
+    assert_eq!(outcome(update_with_a_layout)["code"], "INVALID_INPUT");
+    let mut update_with_styles = member.clone();
+    update_with_styles["command"] = "update".into();
+    update_with_styles.as_object_mut().unwrap().remove("layout");
+    update_with_styles["styles"] = serde_json::json!({ "title": { "weight": "bold" } });
+    assert_eq!(outcome(update_with_styles)["code"], "INVALID_INPUT");
+    assert_eq!(driver.lock().posts, posts);
+
+    // A member of a command that this version does not know is no message of its own: nothing is answered.
+    let later = layer_member(&message).replace("\"command\":\"replace\"", "\"command\":\"morph\"");
+    assert_eq!(backend.push_layer(&later), "{}");
+}
+
+#[test]
+fn req_p_010_an_end_by_push_with_the_layout_of_its_last_content() {
+    // REQ-P-010
+    use liveactivity::push::Message;
+    let device = |test: &str, restyles: bool| {
+        let driver = if restyles {
+            MemoryDriver::offering(|offered| {
+                offered.push = true;
+                offered.push_layer = true;
+                offered.style_change = true;
+            })
+        } else {
+            MemoryDriver::offering(|offered| {
+                offered.push = true;
+                offered.push_layer = true;
+            })
+        };
+        let backend = std::sync::Arc::new(LiveUpdateBackend::new(driver.clone()).with_files(
+            liveactivity::android::AndroidFiles::new("Mochi", app_files(test)),
+        ));
+        (backend, driver)
+    };
+    let outcome =
+        |backend: &LiveUpdateBackend<MemoryDriver>, member: String| -> serde_json::Value {
+            serde_json::from_str(&backend.push_layer(&member)).unwrap()
+        };
+    let content = at_the_door("unused", 1, "Thank you");
+    let end = Message::end("ride:7")
+        .snapshot(content.snapshot.clone())
+        .layout(content.layout.clone());
+
+    // The device takes the last content as a replace, draws it, and ends the activity.
+    let (backend, driver) = device("end-with-layout", true);
+    let started = outcome(
+        &backend,
+        layer_member(&Message::start("ignored", ride("ride:7", None))),
+    );
+    let id = started["id"].as_str().unwrap().to_owned();
+    let posts = driver.lock().posts;
+    let ended = outcome(&backend, layer_member(&end));
+    assert_eq!(
+        (ended["command"].as_str(), ended["id"].as_str()),
+        (Some("end"), Some(id.as_str()))
+    );
+    assert!(ended.get("code").is_none(), "{ended}");
+    assert_eq!(driver.lock().posts, posts + 1, "the last content was drawn");
+    let (live, _events) = connect(backend.clone());
+    let listed = block_on(live.list_layout()).unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(
+        (
+            listed[0].id.as_str(),
+            listed[0].state,
+            listed[0].snapshot.revision
+        ),
+        (id.as_str(), ActivityState::Ended, 1)
+    );
+    assert_eq!(
+        listed[0].snapshot.values["ask"],
+        liveactivity::Value::from("Thank you")
+    );
+
+    // A device that keeps the style cannot take that replace: the end answers its refusal, and the activity runs.
+    let (keeping, driver) = device("end-with-layout-kept", false);
+    let started = outcome(
+        &keeping,
+        layer_member(&Message::start("ignored", ride("ride:7", None))),
+    );
+    let id = started["id"].as_str().unwrap().to_owned();
+    let posts = driver.lock().posts;
+    let refused = outcome(&keeping, layer_member(&end));
+    assert_eq!(
+        (refused["command"].as_str(), refused["code"].as_str()),
+        (Some("end"), Some("UNSUPPORTED_FEATURE"))
+    );
+    assert_eq!(driver.lock().posts, posts);
+    let (live, _events) = connect(keeping.clone());
+    let listed = block_on(live.list_layout()).unwrap();
+    assert_eq!(
+        (listed[0].id.as_str(), listed[0].snapshot.revision),
+        (id.as_str(), 0)
+    );
+    assert_ne!(listed[0].state, ActivityState::Ended);
+
+    // Members that do not belong: a layout on an end without a last content, and styles without a layout.
+    let member: serde_json::Value = serde_json::from_str(&layer_member(&end)).unwrap();
+    let mut bare = member.clone();
+    bare.as_object_mut().unwrap().remove("snapshot");
+    assert_eq!(outcome(&keeping, bare.to_string())["code"], "INVALID_INPUT");
+    let mut styled = member.clone();
+    styled.as_object_mut().unwrap().remove("layout");
+    styled["styles"] = serde_json::json!({ "title": { "weight": "bold" } });
+    assert_eq!(
+        outcome(&keeping, styled.to_string())["code"],
+        "INVALID_INPUT"
+    );
+}

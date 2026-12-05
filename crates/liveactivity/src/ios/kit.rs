@@ -82,8 +82,13 @@ pub(crate) fn update_of(spec: UpdateSpec) -> Update {
         Some(score) => update.relevance(score),
         None => update,
     };
-    match spec.alert {
+    let update = match spec.alert {
         Some(alert) => update.alert(alert_of(alert)),
+        None => update,
+    };
+    // A replace: the layout and its styles travel in the content, with the values that follow them.
+    match spec.layout {
+        Some(layout) => update.layout(layout),
         None => update,
     }
 }
@@ -334,6 +339,41 @@ mod tests {
     }
 
     #[test]
+    fn req_i_020_the_kits_update_takes_the_layout() {
+        // REQ-I-020
+        use activitykit::layout::text;
+        let values = || activitykit::values! { "gate" => "Gate 12" };
+        let layout = || activitykit::Layout::new(text(activitykit::Bound::key("gate")));
+        let replace = UpdateSpec {
+            values: values(),
+            revision: 6,
+            stale_at: None,
+            timestamp: None,
+            relevance: None,
+            alert: None,
+            layout: Some(layout()),
+        };
+        assert_eq!(
+            debug(update_of(replace)),
+            debug(Update::new(values()).revision(6).layout(layout()))
+        );
+        // Without one the update is an update of values, as before.
+        let plain = UpdateSpec {
+            values: values(),
+            revision: 7,
+            stale_at: None,
+            timestamp: None,
+            relevance: None,
+            alert: None,
+            layout: None,
+        };
+        assert_eq!(
+            debug(update_of(plain)),
+            debug(Update::new(values()).revision(7))
+        );
+    }
+
+    #[test]
     fn specs_reach_activitykit_with_their_revision_times_and_push() {
         let layout = activitykit::Layout::new(activitykit::layout::text("Recording"));
         let values = || Values::from([("level", 0.2)]);
@@ -391,6 +431,7 @@ mod tests {
             timestamp: Some(u64::MAX),
             relevance: Some(20.0),
             alert: Some(crate::Alert::new("Stopped", "Tap to resume")),
+            layout: None,
         };
         // REQ-I-001, REQ-I-002
         let expected = Update::new(values())
@@ -406,6 +447,7 @@ mod tests {
             timestamp: None,
             relevance: None,
             alert: None,
+            layout: None,
         };
         assert_eq!(
             debug(update_of(silent)),
@@ -419,6 +461,7 @@ mod tests {
             timestamp: None,
             relevance: None,
             alert: Some(crate::Alert::new("Stopped", "Tap to resume").with_sound("stop.caf")),
+            layout: None,
         };
         let shown = activitykit::Alert::new("Stopped", "Tap to resume").sound("stop.caf");
         assert_eq!(

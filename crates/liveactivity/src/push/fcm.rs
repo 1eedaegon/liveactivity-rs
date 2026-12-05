@@ -5,7 +5,9 @@ use super::{
     Application, Event, Message, Platform, Priority, Request,
     layer::{LAYER_KEY, Wire},
 };
-use crate::{EndPolicy, Error, LayoutEndInput, LayoutUpdateInput, Result, Validate};
+use crate::{
+    EndPolicy, Error, LayoutEndInput, LayoutReplaceInput, LayoutUpdateInput, Result, Validate,
+};
 use serde_json::json;
 
 /// The bytes of UTF-8 that FCM carries in a message's data, its keys and values together.
@@ -84,6 +86,16 @@ fn check(message: &Message) -> Result<()> {
             ..LayoutUpdateInput::new(message.key.clone(), (**snapshot).clone())
         }
         .validate(),
+        Event::Replace { layout, snapshot } => LayoutReplaceInput {
+            styles: message.styles.clone(),
+            alert: message.alert.clone(),
+            ..LayoutReplaceInput::new(
+                message.key.clone(),
+                (**layout).clone(),
+                (**snapshot).clone(),
+            )
+        }
+        .validate(),
         Event::End => {
             if message.alert.is_some() {
                 return Err(Error::new(
@@ -96,7 +108,16 @@ fn check(message: &Message) -> Result<()> {
                 policy: message.policy.clone().unwrap_or(EndPolicy::Default {}),
                 snapshot: message.final_content.clone(),
             }
-            .validate()
+            .validate()?;
+            // A last content that comes with its layout is checked as a replace.
+            match (&message.final_layout, &message.final_content) {
+                (Some(layout), Some(last)) => LayoutReplaceInput {
+                    styles: message.styles.clone(),
+                    ..LayoutReplaceInput::new(message.key.clone(), (**layout).clone(), last.clone())
+                }
+                .validate(),
+                _ => Ok(()),
+            }
         }
     }
 }

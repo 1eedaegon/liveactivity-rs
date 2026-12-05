@@ -1,7 +1,8 @@
 //! Layout activities on Android, on liveupdate: liveupdate keeps the lifecycle, the receipts and the notification
 //! of each schema-v2 request, which is a snapshot's Android content as given or else the projection of the layout
 //! by `android_layout`, and a store of the backend keeps what liveupdate does not, the layout request and its
-//! latest snapshot, under liveupdate's id. Taps come from liveupdate's events; the latest snapshot says which
+//! latest snapshot, under liveupdate's id, with the layout of a replace beside the request where the activity
+//! shows another than it started with. Taps come from liveupdate's events; the latest snapshot says which
 //! state a tap on a toggle asks for. What only some devices do (another style in an update, an update that
 //! alerts, a last content that stays) is asked of liveupdate's capabilities when a request needs it.
 
@@ -10,9 +11,9 @@ use super::{
     layout::{self as android_layout, Environment},
 };
 use crate::{
-    ActionEvent, Backend, EndPolicy, Error, Event, HandledEvent, LayoutActivityRecord,
-    LayoutEndInput, LayoutSnapshot, LayoutStartInput, LayoutUpdateInput, OpenedEvent, Result,
-    UnknownEvent, Visibility,
+    ActionEvent, Backend, EndPolicy, Error, Event, HandledEvent, Layout, LayoutActivityRecord,
+    LayoutEndInput, LayoutReplaceInput, LayoutSnapshot, LayoutStartInput, LayoutUpdateInput,
+    OpenedEvent, Result, Style, UnknownEvent, Visibility,
     layout::{Alert, AndroidOptions, AndroidPlacement, AndroidVisibility},
 };
 use serde::{Deserialize, Serialize};
@@ -35,22 +36,106 @@ const ALERT: &str = "alert";
 const ALERT_SOUND: &str = "alert.sound";
 /// What a record names when the start gave a public version on a device that shows none.
 const PUBLIC_VERSION: &str = "publicVersion";
-/// How many action ids of its Android contents an activity keeps.
+/// How many action ids an activity keeps of what it showed before: of its Android contents, and of the layouts
+/// that were replaced.
 const ACTIONS_KEPT: usize = 32;
 
 /// What the backend keeps of a layout activity.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Entry {
+    /// The start's request: the activity's own, whatever it shows.
     pub(crate) origin: LayoutStartInput,
+    /// What the latest replace brought, which the activity shows in place of the start's layout.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) replaced: Option<Replaced>,
     pub(crate) snapshot: LayoutSnapshot,
     /// The projection's `degradedFeatures`.
     pub(crate) degraded: Vec<String>,
     /// The action ids of the Android contents the activity has shown, the last [`ACTIONS_KEPT`], oldest first:
     /// Android stores a tap, also while the application does not run, so one may come after a later content
-    /// replaced its action.
+    /// replaced its action. The buttons and toggles of a layout that was replaced are kept with them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) actions: Vec<String>,
+}
+
+/// The layout and the styles of a replace, with the values that came with them: later content keeps their keys
+/// and types.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Replaced {
+    layout: Layout,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    styles: Option<BTreeMap<String, Style>>,
+    snapshot: LayoutSnapshot,
+}
+
+impl Replaced {
+    fn of(input: &LayoutReplaceInput, snapshot: &LayoutSnapshot) -> Self {
+        Self {
+            layout: input.layout.clone(),
+            styles: input.styles.clone(),
+            snapshot: snapshot.clone(),
+        }
+    }
+
+    /// The start `origin` showing this replace: its own key, fallback and options, with the layout, the styles
+    /// and the values of the replace, as [`LayoutStartInput::replaced_by`] gives it.
+    fn shown_by(&self, origin: &LayoutStartInput) -> LayoutStartInput {
+        origin.showing(&self.layout, self.styles.as_ref(), &self.snapshot)
+    }
+}
+
+impl Entry {
+    /// The start as the activity shows it now: the start's own, or the latest replace's layout, styles and first
+    /// values under the start's key, fallback and options. Content is checked against it and projected from it.
+    fn shows(&self) -> LayoutStartInput {
+        match &self.replaced {
+            Some(replaced) => replaced.shown_by(&self.origin),
+            None => self.origin.clone(),
+        }
+    }
+
+    /// Whether `snapshot`, with the layout of `replace` where it is one, is the content the activity has: the
+    /// same values and, for a replace, the layout and styles of the replace it took before. An update names no
+    /// layout. The content of a start has none, so a replace is other content than an activity has that never
+    /// took one, whatever layout it brings: as on iOS, where the layout of a replace is part of the content.
+    fn has(&self, snapshot: &LayoutSnapshot, replace: Option<&Replaced>) -> bool {
+        let same_layout = replace.is_none_or(|replace| {
+            self.replaced.as_ref().is_some_and(|taken| {
+                taken.layout == replace.layout && taken.styles == replace.styles
+            })
+        });
+        *snapshot == self.snapshot && same_layout
+    }
+
+    /// The entry once the activity took `snapshot`, with the layout of `replace` where it is one. The buttons and
+    /// toggles of the layout that a replace takes away stay declared, with the actions of the Android contents
+    /// before: a tap on one may still come.
+    fn taking(
+        &self,
+        snapshot: LayoutSnapshot,
+        replace: Option<Replaced>,
+        degraded: Vec<String>,
+    ) -> Self {
+        let left = match &replace {
+            Some(_) => control_ids(&self.shows().layout.lock_screen),
+            None => Vec::new(),
+        };
+        Self {
+            origin: self.origin.clone(),
+            actions: with_actions(kept_with(self.actions.clone(), left), &snapshot),
+            replaced: replace.or_else(|| self.replaced.clone()),
+            snapshot,
+            degraded,
+        }
+    }
+}
+
+/// A content for an activity: a snapshot, and for a replace the layout it comes with.
+struct Content {
+    snapshot: LayoutSnapshot,
+    replace: Option<Replaced>,
 }
 
 /// The entries by liveupdate id, and by `pending:<key>` while a start is under way.
@@ -237,6 +322,7 @@ impl<D: liveupdate::Driver, S: Store> Layouts<D, S> {
             };
             let entry = Entry {
                 origin: input.clone(),
+                replaced: None,
                 snapshot: input.snapshot.clone(),
                 degraded: projection.degraded,
                 actions: with_actions(Vec::new(), &input.snapshot),
@@ -267,8 +353,37 @@ impl<D: liveupdate::Driver, S: Store> Layouts<D, S> {
         let _guard = self.guard();
         let (mut entries, records) = self.reconciled(updates)?;
         let alert = input.alert.as_ref();
-        let snapshot = for_android(input.snapshot);
-        let record = self.replace(updates, &mut entries, &records, &input.id, snapshot, alert)?;
+        let content = Content {
+            snapshot: for_android(input.snapshot),
+            replace: None,
+        };
+        let record = self.replace(updates, &mut entries, &records, &input.id, content, alert)?;
+        let entry = entries.get(&input.id).ok_or_else(not_found)?;
+        Ok(layout_record(&record, entry))
+    }
+
+    /// Replaces the layout that the activity shows, with the values of the new layout.
+    pub(crate) fn replace_layout(
+        &self,
+        updates: &liveupdate::LiveUpdate<D>,
+        input: LayoutReplaceInput,
+    ) -> Result<LayoutActivityRecord> {
+        let _guard = self.guard();
+        let (mut entries, records) = self.reconciled(updates)?;
+        let alert = input.alert.clone();
+        let snapshot = for_android(input.snapshot.clone());
+        let content = Content {
+            replace: Some(Replaced::of(&input, &snapshot)),
+            snapshot,
+        };
+        let record = self.replace(
+            updates,
+            &mut entries,
+            &records,
+            &input.id,
+            content,
+            alert.as_ref(),
+        )?;
         let entry = entries.get(&input.id).ok_or_else(not_found)?;
         Ok(layout_record(&record, entry))
     }
@@ -277,6 +392,17 @@ impl<D: liveupdate::Driver, S: Store> Layouts<D, S> {
         &self,
         updates: &liveupdate::LiveUpdate<D>,
         input: LayoutEndInput,
+    ) -> Result<LayoutActivityRecord> {
+        self.end_with(updates, input, None)
+    }
+
+    /// Ends the activity. With `layout`, the last content of the end comes with a layout of its own: it is taken
+    /// as a replace, and then the activity ends.
+    pub(crate) fn end_with(
+        &self,
+        updates: &liveupdate::LiveUpdate<D>,
+        input: LayoutEndInput,
+        layout: Option<LayoutReplaceInput>,
     ) -> Result<LayoutActivityRecord> {
         let _guard = self.guard();
         let (mut entries, records) = self.reconciled(updates)?;
@@ -290,11 +416,20 @@ impl<D: liveupdate::Driver, S: Store> Layouts<D, S> {
             .map(|record| record.state);
         let waits = state == Some(liveupdate::ActivityState::Scheduled);
         let live = state.is_some() && !waits;
-        let last = input.snapshot.filter(|_| state.is_some()).map(for_android);
+        let last = input
+            .snapshot
+            .filter(|_| state.is_some())
+            .map(for_android)
+            .map(|snapshot| Content {
+                replace: layout
+                    .as_ref()
+                    .map(|replace| Replaced::of(replace, &snapshot)),
+                snapshot,
+            });
         // The final content is checked before the device is asked, so that a request that is wrong everywhere is
         // not answered as one this device cannot serve; also that of an activity that waits, which is not sent.
-        if let Some(snapshot) = &last {
-            fits(entry, &input.id, snapshot)?;
+        if let Some(content) = &last {
+            takes(entry, &input.id, content)?;
         }
         let last = last.filter(|_| live);
         // liveupdate refuses a delayed end where the device offers none. Asked here first, the refusal comes
@@ -305,8 +440,8 @@ impl<D: liveupdate::Driver, S: Store> Layouts<D, S> {
                 "This device removes an ended activity at once",
             ));
         }
-        if let Some(snapshot) = last {
-            self.replace(updates, &mut entries, &records, &input.id, snapshot, None)?;
+        if let Some(content) = last {
+            self.replace(updates, &mut entries, &records, &input.id, content, None)?;
         }
         // An activity that waits has no last content to keep until a time: any policy ends it, on any device.
         let policy = if waits {
@@ -426,18 +561,25 @@ impl<D: liveupdate::Driver, S: Store> Layouts<D, S> {
             .collect())
     }
 
-    /// Checks `snapshot` as an update of the activity `id` and sends it, keeping it in the store.
+    /// Checks `content` as an update of the activity `id`, or as a replace of its layout, and sends it, keeping it
+    /// in the store.
     fn replace(
         &self,
         updates: &liveupdate::LiveUpdate<D>,
         entries: &mut Entries,
         records: &[liveupdate::ActivityRecord],
         id: &str,
-        snapshot: LayoutSnapshot,
+        content: Content,
         alert: Option<&Alert>,
     ) -> Result<liveupdate::ActivityRecord> {
         let entry = entries.get(id).ok_or_else(not_found)?;
-        fits(entry, id, &snapshot)?;
+        takes(entry, id, &content)?;
+        let Content { snapshot, replace } = content;
+        // What the activity shows once the content is taken: the layout of this replace, or the one it shows.
+        let shows = match &replace {
+            Some(replaced) => replaced.shown_by(&entry.origin),
+            None => entry.shows(),
+        };
         let current = records
             .iter()
             .find(|record| record.id == id && running(record))
@@ -455,7 +597,7 @@ impl<D: liveupdate::Driver, S: Store> Layouts<D, S> {
             ));
         }
         if snapshot.revision == entry.snapshot.revision {
-            return if snapshot == entry.snapshot {
+            return if entry.has(&snapshot, replace.as_ref()) {
                 Ok(current.clone())
             } else {
                 Err(Error::new(
@@ -468,10 +610,11 @@ impl<D: liveupdate::Driver, S: Store> Layouts<D, S> {
         // The second turn, when there is one, sends the projection without its links: see `unlinked`.
         let mut links = true;
         let (record, degraded) = loop {
-            let projection = self.sent(&mut offered, &entry.origin, &snapshot, alert, links)?;
+            let projection = self.sent(&mut offered, &shows, &snapshot, alert, links)?;
             let retry = links && unlinked(&snapshot, &projection.snapshot);
-            // Another style than the one the activity shows needs a device that changes styles. The request is
-            // valid; a device that keeps the style cannot show it.
+            // Another style than the one the activity shows needs a device that changes styles: of an Android
+            // content, or of a layout that replaces one of another style. The request is valid; a device that
+            // keeps the style cannot show it.
             let style = projection.snapshot.template();
             if style.map_err(android_liveupdate::error)? != current.template
                 && !offered.get()?.style_change
@@ -486,12 +629,8 @@ impl<D: liveupdate::Driver, S: Store> Layouts<D, S> {
                 Err(error) => return Err(android_liveupdate::error(error)),
             }
         };
-        let entry = Entry {
-            origin: entry.origin.clone(),
-            actions: with_actions(entry.actions.clone(), &snapshot),
-            snapshot,
-            degraded,
-        };
+        // liveupdate has the content: the store follows, as after any update.
+        let entry = entry.taking(snapshot, replace, degraded);
         entries.insert(id.to_owned(), entry);
         self.store.save(entries)?;
         Ok(record)
@@ -824,13 +963,24 @@ fn placement(input: &LayoutStartInput) -> liveupdate::Placement {
     }
 }
 
-/// Checks `snapshot` as content of the activity that `entry` began: the keys and the value types of its start,
-/// and a public version only for a private activity.
-fn fits(entry: &Entry, id: &str, snapshot: &LayoutSnapshot) -> Result<()> {
-    entry
-        .origin
-        .validate_update(&LayoutUpdateInput::new(id, snapshot.clone()))?;
-    if entry.origin.takes_public_version_of(snapshot) {
+/// Checks `content` as content of the activity of `entry`. An update's is checked against what the activity shows.
+/// A replace was checked as the content of a start by the service: what is left is the start's own word on a
+/// public version.
+fn takes(entry: &Entry, id: &str, content: &Content) -> Result<()> {
+    match &content.replace {
+        Some(_) if !entry.origin.takes_public_version_of(&content.snapshot) => {
+            Err(Error::invalid())
+        }
+        Some(_) => Ok(()),
+        None => fits(&entry.shows(), id, &content.snapshot),
+    }
+}
+
+/// Checks `snapshot` as content of the activity that shows `shows`: the keys and the value types of what it
+/// shows, the references of its layout, the weight, and a public version only for a private activity.
+fn fits(shows: &LayoutStartInput, id: &str, snapshot: &LayoutSnapshot) -> Result<()> {
+    shows.validate_update(&LayoutUpdateInput::new(id, snapshot.clone()))?;
+    if shows.takes_public_version_of(snapshot) {
         Ok(())
     } else {
         Err(Error::invalid())
@@ -865,11 +1015,38 @@ fn with_actions(kept: Vec<String>, snapshot: &LayoutSnapshot) -> Vec<String> {
     all.into_iter().skip(surplus).collect()
 }
 
-/// Whether the activity declared `action_id`: a button or a toggle of its layout, or an action of an Android
-/// content it has shown.
+/// Whether the activity declared `action_id`: a button or a toggle of the layout it shows, or of one that was
+/// replaced, or an action of an Android content it has shown.
 fn declares(entry: &Entry, action_id: &str) -> bool {
-    crate::layout::controls(&entry.origin.layout.lock_screen, action_id)
+    crate::layout::controls(&entry.shows().layout.lock_screen, action_id)
         || entry.actions.iter().any(|id| id == action_id)
+}
+
+/// The action ids of the buttons and toggles of a tree, shown or not, in the order of the tree.
+fn control_ids(node: &crate::Node) -> Vec<String> {
+    use crate::Element;
+    match &node.element {
+        Element::Button {
+            action_id, child, ..
+        }
+        | Element::Toggle {
+            action_id, child, ..
+        } => std::iter::once(action_id.clone())
+            .chain(control_ids(child))
+            .collect(),
+        Element::Vstack { children, .. }
+        | Element::Hstack { children, .. }
+        | Element::Zstack { children, .. } => children.iter().flat_map(control_ids).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// `kept` with `more`, each id once, the newest last, and no more than [`ACTIONS_KEPT`].
+fn kept_with(kept: Vec<String>, more: Vec<String>) -> Vec<String> {
+    let earlier = kept.into_iter().filter(|id| !more.contains(id));
+    let all: Vec<String> = earlier.chain(more.iter().cloned()).collect();
+    let surplus = all.len().saturating_sub(ACTIONS_KEPT);
+    all.into_iter().skip(surplus).collect()
 }
 
 /// The state that a tap on the action `action_id` asks for: for a toggle's action, the other one than the value in
@@ -879,7 +1056,7 @@ fn asked_for(entry: &Entry, action_id: &str) -> Option<bool> {
     if entry.snapshot.android.is_some() {
         return None;
     }
-    android_layout::asked_for(&entry.origin.layout, &entry.snapshot.values, action_id)
+    android_layout::asked_for(&entry.shows().layout, &entry.snapshot.values, action_id)
 }
 
 /// The projection of the layout with the start's targets on the actions of their buttons and toggles. A link

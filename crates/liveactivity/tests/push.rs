@@ -648,3 +648,397 @@ fn req_p_004_what_a_start_and_a_snapshot_carry() {
         .unwrap_err();
     assert_eq!(error.code, "INVALID_INPUT");
 }
+
+#[test]
+fn req_p_010_a_replace_to_an_fcm_target() {
+    // REQ-P-010
+    use liveactivity::Style;
+    // What the delivery shows once it arrived, bound to a value of its own.
+    let arrived = Layout::new(vstack([
+        text("At the door").style("title"),
+        text(Bound::key("ask")),
+    ]));
+    let asked = LayoutSnapshot::new(4, values(json!({ "ask": "Rate the delivery" })));
+    let styles: BTreeMap<String, Style> =
+        serde_json::from_value(json!({ "title": { "weight": "bold" } })).unwrap();
+    let replace = Message::replace("delivery:7", arrived.clone(), asked.clone())
+        .styles(styles.clone())
+        .alert(Alert::new("Delivery", "At the door"));
+    assert_eq!(replace.key(), "delivery:7");
+
+    // The layer's member carries the layout and the styles beside the snapshot, under the names a start has.
+    let request = replace.request(&fcm(), &android()).unwrap();
+    assert_eq!(request.platform, Platform::Fcm);
+    assert_eq!(
+        layer(&request),
+        json!({ "v": 1, "command": "replace", "activityKey": "delivery:7",
+            "layout": serde_json::to_value(&arrived).unwrap(),
+            "styles": { "title": { "weight": "bold" } },
+            "snapshot": { "revision": 4, "values": { "ask": "Rate the delivery" } },
+            "alert": { "title": "Delivery", "body": "At the door" } })
+    );
+    // Without styles the member has none.
+    let plain = Message::replace(
+        "delivery:7",
+        Layout::new(vstack([text(Bound::key("ask"))])),
+        asked.clone(),
+    );
+    assert!(
+        layer(&plain.request(&fcm(), &android()).unwrap())
+            .get("styles")
+            .is_none()
+    );
+
+    // Checked as the command: a reference without its value, a style that is not there, a marked value.
+    let code = |message: Message| message.request(&fcm(), &android()).unwrap_err().code;
+    assert_eq!(
+        code(Message::replace("delivery:7", arrived.clone(), snapshot(4))),
+        "INVALID_INPUT"
+    );
+    assert_eq!(
+        code(Message::replace(
+            "delivery:7",
+            arrived.clone(),
+            asked.clone()
+        )),
+        "INVALID_INPUT"
+    );
+    let marked = LayoutSnapshot::new(
+        4,
+        values(json!({ "ask": "Rate", "liveActivityTemplate": true })),
+    );
+    assert_eq!(
+        code(Message::replace("delivery:7", plain_layout(), marked)),
+        "INVALID_INPUT"
+    );
+    // Styles belong to a replace, and a last content or a policy to an end.
+    assert_eq!(
+        code(Message::update("delivery:7", snapshot(4)).styles(styles.clone())),
+        "INVALID_INPUT"
+    );
+    assert_eq!(
+        code(
+            Message::replace("delivery:7", plain_layout(), asked.clone())
+                .policy(EndPolicy::Immediate {})
+        ),
+        "INVALID_INPUT"
+    );
+
+    // Within FCM's 4096 bytes, the key and the value of the data together: quotes weigh one each and are written as
+    // two bytes, so this content is within the contract's weight and above what a data message carries.
+    let quotes = "\"".repeat(800);
+    let long = LayoutSnapshot::new(
+        4,
+        values(json!({ "ask": quotes, "more": quotes, "still": quotes })),
+    );
+    assert_eq!(
+        code(Message::replace("delivery:7", plain_layout(), long)),
+        "PAYLOAD_TOO_LARGE"
+    );
+}
+
+/// A layout of one bound text, without a style.
+fn plain_layout() -> Layout {
+    Layout::new(vstack([text(Bound::key("ask"))]))
+}
+
+#[test]
+fn req_p_010_an_end_carries_the_layout_of_its_last_content() {
+    // REQ-P-010
+    use liveactivity::Style;
+    let last = LayoutSnapshot::new(5, values(json!({ "ask": "Thank you" })));
+    let end = Message::end("delivery:7")
+        .snapshot(last.clone())
+        .layout(plain_layout())
+        .policy(EndPolicy::After { at: SENT_AT });
+    // The layer's member of the end carries the layout beside the last content.
+    assert_eq!(
+        layer(&end.request(&fcm(), &android()).unwrap()),
+        json!({ "v": 1, "command": "end", "activityKey": "delivery:7",
+            "layout": serde_json::to_value(plain_layout()).unwrap(),
+            "snapshot": { "revision": 5, "values": { "ask": "Thank you" } },
+            "policy": { "kind": "after", "at": SENT_AT } })
+    );
+    // And its styles, where the nodes name some.
+    let styled = Layout::new(vstack([text(Bound::key("ask")).style("title")]));
+    let styles: BTreeMap<String, Style> =
+        serde_json::from_value(json!({ "title": { "weight": "bold" } })).unwrap();
+    let with_styles = Message::end("delivery:7")
+        .snapshot(last.clone())
+        .layout(styled.clone())
+        .styles(styles.clone());
+    assert_eq!(
+        layer(&with_styles.request(&fcm(), &android()).unwrap())["styles"],
+        json!({ "title": { "weight": "bold" } })
+    );
+
+    let code = |message: Message| message.request(&fcm(), &android()).unwrap_err().code;
+    // Checked as a replace with the last content: a reference without its value, a style that is not there.
+    assert_eq!(
+        code(
+            Message::end("delivery:7")
+                .snapshot(snapshot(5))
+                .layout(plain_layout())
+        ),
+        "INVALID_INPUT"
+    );
+    assert_eq!(
+        code(
+            Message::end("delivery:7")
+                .snapshot(last.clone())
+                .layout(styled)
+        ),
+        "INVALID_INPUT"
+    );
+    // A layout belongs to an end that has a last content, and to no other message.
+    assert_eq!(
+        code(Message::end("delivery:7").layout(plain_layout())),
+        "INVALID_INPUT"
+    );
+    assert_eq!(
+        code(Message::update("delivery:7", last.clone()).layout(plain_layout())),
+        "INVALID_INPUT"
+    );
+    assert_eq!(
+        code(Message::replace("delivery:7", plain_layout(), last.clone()).layout(plain_layout())),
+        "INVALID_INPUT"
+    );
+    // Styles need a layout to belong to.
+    assert_eq!(
+        code(
+            Message::end("delivery:7")
+                .snapshot(last.clone())
+                .styles(styles)
+        ),
+        "INVALID_INPUT"
+    );
+    // An end with its last content alone is as before.
+    assert!(
+        layer(
+            &Message::end("delivery:7")
+                .snapshot(last)
+                .request(&fcm(), &android())
+                .unwrap()
+        )
+        .get("layout")
+        .is_none()
+    );
+}
+
+/// A replace's layout with a style of its own, as this crate has it and as activitykit has it.
+fn styled_replace() -> (
+    Layout,
+    BTreeMap<String, liveactivity::Style>,
+    liveactivity::activitykit::Layout,
+) {
+    let regions = Layout::new(vstack([
+        text("At the door").style("title"),
+        text(Bound::key("ask")),
+    ]));
+    let styles: BTreeMap<String, liveactivity::Style> =
+        serde_json::from_value(json!({ "title": { "weight": "bold" } })).unwrap();
+    let kit = liveactivity::activitykit::Layout::new(vstack([
+        text("At the door").style("title"),
+        text(Bound::key("ask")),
+    ]))
+    .style("title", styles["title"].clone());
+    (regions, styles, kit)
+}
+
+#[test]
+fn req_p_011_a_replace_to_an_apns_target() {
+    // REQ-P-011
+    use liveactivity::activitykit::{Values, push::Payload};
+    let app = application();
+    let (regions, styles, kit) = styled_replace();
+    let asked = LayoutSnapshot::new(4, values(json!({ "ask": "Rate the delivery" })));
+    let replace = Message::replace("delivery:7", regions.clone(), asked.clone())
+        .styles(styles.clone())
+        .alert(Alert::new("Delivery", "At the door"))
+        .sent_at(SENT_AT);
+
+    // To the activity's token it is an update whose content state carries the layout and the styles.
+    let request = replace.request(&activity(), &app).unwrap();
+    assert_eq!(request.platform, Platform::Apns);
+    assert_eq!(request.path, format!("/3/device/{TOKEN}"));
+    let aps = &body(&request)["aps"];
+    assert_eq!(aps["event"], "update");
+    assert_eq!(aps["content-state"]["revision"], 4);
+    assert_eq!(
+        aps["content-state"]["values"],
+        json!({ "ask": "Rate the delivery" })
+    );
+    assert_eq!(
+        aps["content-state"]["layout"],
+        serde_json::to_value(&regions).unwrap()
+    );
+    assert_eq!(
+        aps["content-state"]["styles"],
+        json!({ "title": { "weight": "bold" } })
+    );
+    assert_eq!(aps["alert"]["title"], "Delivery");
+    // The body is what activitykit writes for the same push.
+    let written = Payload::update(Values::from(asked.values.clone()))
+        .revision(4)
+        .layout(kit.clone())
+        .alert(liveactivity::activitykit::Alert::new(
+            "Delivery",
+            "At the door",
+        ))
+        .sent_at(UNIX_EPOCH + Duration::from_millis(SENT_AT))
+        .to_value()
+        .unwrap();
+    assert_eq!(body(&request), written);
+
+    // To a channel as well, and never to the push-to-start token.
+    let channel = Target::ApnsChannel {
+        channel: "dHJhdmVsLWNoYW5uZWwtMDE=".into(),
+    };
+    let broadcast = replace.request(&channel, &app).unwrap();
+    assert_eq!(
+        body(&broadcast)["aps"]["content-state"]["layout"],
+        aps["content-state"]["layout"]
+    );
+    let push_to_start = Target::ApnsPushToStart {
+        token: TOKEN.into(),
+    };
+    assert_eq!(
+        replace.request(&push_to_start, &app).unwrap_err().code,
+        "INVALID_INPUT"
+    );
+
+    // Checked as the command, and held by APNs's 4096 bytes for the whole payload.
+    let code = |message: Message| message.request(&activity(), &app).unwrap_err().code;
+    assert_eq!(
+        code(Message::replace(
+            "delivery:7",
+            regions.clone(),
+            asked.clone()
+        )),
+        "INVALID_INPUT",
+        "a style that the replace does not bring"
+    );
+    assert_eq!(
+        code(Message::replace("delivery:7", plain_layout(), snapshot(4))),
+        "INVALID_INPUT",
+        "a reference without its value"
+    );
+    // What this crate's contract refuses beside the engine's: the value key that marks a template's activity.
+    let marked = LayoutSnapshot::new(
+        4,
+        values(json!({ "ask": "Rate", "liveActivityTemplate": true })),
+    );
+    assert_eq!(
+        code(Message::replace(
+            "delivery:7",
+            plain_layout(),
+            marked.clone()
+        )),
+        "INVALID_INPUT"
+    );
+    assert_eq!(
+        code(
+            Message::end("delivery:7")
+                .snapshot(marked)
+                .layout(plain_layout())
+        ),
+        "INVALID_INPUT"
+    );
+    let quotes = "\"".repeat(800);
+    let long = LayoutSnapshot::new(
+        4,
+        values(json!({ "ask": quotes, "more": quotes, "still": quotes })),
+    );
+    assert_eq!(
+        code(Message::replace("delivery:7", plain_layout(), long)),
+        "PAYLOAD_TOO_LARGE"
+    );
+    // An update's push carries no layout, as before: after a replace it would show the start's.
+    let update = Message::update("delivery:7", asked.clone())
+        .request(&activity(), &app)
+        .unwrap();
+    assert!(
+        body(&update)["aps"]["content-state"]
+            .get("layout")
+            .is_none()
+    );
+}
+
+#[test]
+fn req_p_011_an_end_carries_its_layout_to_apns() {
+    // REQ-P-011
+    use liveactivity::activitykit::{Values, push::Payload};
+    let app = application();
+    let (regions, styles, kit) = styled_replace();
+    let last = LayoutSnapshot::new(5, values(json!({ "ask": "Thank you" })));
+    let after = SENT_AT + 600_000;
+    let end = Message::end("delivery:7")
+        .snapshot(last.clone())
+        .layout(regions.clone())
+        .styles(styles)
+        .policy(EndPolicy::After { at: after })
+        .sent_at(SENT_AT);
+    let request = end.request(&activity(), &app).unwrap();
+    let aps = &body(&request)["aps"];
+    assert_eq!(aps["event"], "end");
+    assert_eq!(aps["content-state"]["revision"], 5);
+    assert_eq!(
+        aps["content-state"]["layout"],
+        serde_json::to_value(&regions).unwrap()
+    );
+    assert_eq!(
+        aps["content-state"]["styles"],
+        json!({ "title": { "weight": "bold" } })
+    );
+    assert_eq!(aps["dismissal-date"], after / 1000);
+    let written = Payload::end_with(Values::from(last.values.clone()))
+        .revision(5)
+        .layout(kit)
+        .dismiss_at(UNIX_EPOCH + Duration::from_millis(after))
+        .sent_at(UNIX_EPOCH + Duration::from_millis(SENT_AT))
+        .to_value()
+        .unwrap();
+    assert_eq!(body(&request), written);
+
+    // To a channel as well, and not to the push-to-start token.
+    let channel = Target::ApnsChannel {
+        channel: "dHJhdmVsLWNoYW5uZWwtMDE=".into(),
+    };
+    let broadcast = end.request(&channel, &app).unwrap();
+    assert_eq!(
+        body(&broadcast)["aps"]["content-state"]["layout"],
+        aps["content-state"]["layout"]
+    );
+    let push_to_start = Target::ApnsPushToStart {
+        token: TOKEN.into(),
+    };
+    assert_eq!(
+        end.request(&push_to_start, &app).unwrap_err().code,
+        "INVALID_INPUT"
+    );
+
+    // The last content is checked against the layout it comes with.
+    assert_eq!(
+        Message::end("delivery:7")
+            .snapshot(snapshot(5))
+            .layout(plain_layout())
+            .request(&activity(), &app)
+            .unwrap_err()
+            .code,
+        "INVALID_INPUT"
+    );
+    // An end with its last content alone carries none, as before, and one without content takes none.
+    let plain = Message::end("delivery:7")
+        .snapshot(last.clone())
+        .request(&activity(), &app)
+        .unwrap();
+    assert!(body(&plain)["aps"]["content-state"].get("layout").is_none());
+    assert_eq!(
+        Message::end("delivery:7")
+            .layout(regions)
+            .request(&activity(), &app)
+            .unwrap_err()
+            .code,
+        "INVALID_INPUT"
+    );
+}

@@ -1,12 +1,14 @@
 //! An activity by its key: a value that keeps the id and the revision of the activity that runs under one
 //! `activityKey`, so that a caller names neither (REQ-C-013). What it keeps is a copy of the backend's list, which
-//! it reads where the copy is not enough (REQ-C-014).
+//! it reads where the copy is not enough (REQ-C-014). A layout's value also replaces the layout (REQ-C-016).
 
 use crate::{
     ActivityRecord, ActivityState, EndInput, Error, LayoutActivityRecord, LayoutEndInput,
-    LayoutStartInput, LayoutUpdateInput, LiveActivity, Result, StartInput, UpdateInput,
+    LayoutReplaceInput, LayoutStartInput, LayoutUpdateInput, LiveActivity, Result, StartInput,
+    UpdateInput,
 };
 use std::{
+    convert::Infallible,
     fmt,
     future::Future,
     marker::PhantomData,
@@ -79,9 +81,10 @@ struct Kept {
     revision: u64,
 }
 
-/// An update or an end: what is built from the kept id and the next revision.
+/// An update, a replace or an end: what is built from the kept id and the next revision.
 enum Request<V: Version> {
     Update(V::Update),
+    Replace(V::Replace),
     End(V::End),
 }
 
@@ -89,6 +92,7 @@ impl<V: Version> Clone for Request<V> {
     fn clone(&self) -> Self {
         match self {
             Self::Update(update) => Self::Update(update.clone()),
+            Self::Replace(replace) => Self::Replace(replace.clone()),
             Self::End(end) => Self::End(end.clone()),
         }
     }
@@ -98,6 +102,8 @@ impl<V: Version> Clone for Request<V> {
 trait Version: Sized + Send + Sync + 'static {
     type Start: Send;
     type Update: Clone + Send;
+    /// A replace of what the activity shows, where the version has one.
+    type Replace: Clone + Send;
     type End: Clone + Send;
     type Record: Send;
 
@@ -134,6 +140,8 @@ struct Templates;
 impl Version for Templates {
     type Start = StartInput;
     type Update = UpdateInput;
+    /// A template has no layout to replace.
+    type Replace = Infallible;
     type End = EndInput;
     type Record = ActivityRecord;
 
@@ -162,6 +170,7 @@ impl Version for Templates {
                 id.clone_into(&mut update.id);
                 update.snapshot.revision = revision;
             }
+            Request::Replace(never) => match *never {},
             Request::End(end) => id.clone_into(&mut end.id),
         }
     }
@@ -169,6 +178,7 @@ impl Version for Templates {
     fn address(request: &Request<Self>) -> (&str, Option<u64>) {
         match request {
             Request::Update(update) => (&update.id, Some(update.snapshot.revision)),
+            Request::Replace(never) => match *never {},
             Request::End(end) => (&end.id, None),
         }
     }
@@ -183,6 +193,7 @@ impl Version for Templates {
     async fn carry(live: &LiveActivity, request: Request<Self>) -> Result<ActivityRecord> {
         match request {
             Request::Update(update) => live.update(update).await,
+            Request::Replace(never) => match never {},
             Request::End(end) => live.end(end).await,
         }
     }
@@ -198,6 +209,7 @@ struct Layouts;
 impl Version for Layouts {
     type Start = LayoutStartInput;
     type Update = LayoutUpdateInput;
+    type Replace = LayoutReplaceInput;
     type End = LayoutEndInput;
     type Record = LayoutActivityRecord;
 
@@ -226,6 +238,10 @@ impl Version for Layouts {
                 id.clone_into(&mut update.id);
                 update.snapshot.revision = revision;
             }
+            Request::Replace(replace) => {
+                id.clone_into(&mut replace.id);
+                replace.snapshot.revision = revision;
+            }
             Request::End(end) => {
                 id.clone_into(&mut end.id);
                 if let Some(last) = &mut end.snapshot {
@@ -238,6 +254,7 @@ impl Version for Layouts {
     fn address(request: &Request<Self>) -> (&str, Option<u64>) {
         match request {
             Request::Update(update) => (&update.id, Some(update.snapshot.revision)),
+            Request::Replace(replace) => (&replace.id, Some(replace.snapshot.revision)),
             // The final content of an end is checked as an update: it has the next revision too.
             Request::End(end) => (&end.id, end.snapshot.as_ref().map(|last| last.revision)),
         }
@@ -253,6 +270,7 @@ impl Version for Layouts {
     async fn carry(live: &LiveActivity, request: Request<Self>) -> Result<LayoutActivityRecord> {
         match request {
             Request::Update(update) => live.update_layout(update).await,
+            Request::Replace(replace) => live.replace_layout(replace).await,
             Request::End(end) => live.end_layout(end).await,
         }
     }
@@ -530,6 +548,23 @@ impl LayoutActivity {
     ) -> Result<LayoutActivityRecord> {
         self.0
             .change(|id, revision| Request::Update(input(id, revision)), false)
+            .await
+    }
+
+    /// Replaces the layout that the activity shows with the input that `input` builds from the id and the next
+    /// revision: a layout, its styles and every value of it. After it [`update`](Self::update) sends values of
+    /// that layout. The value keeps no layout: which of the two a content is, is the caller's to say.
+    ///
+    /// # Errors
+    ///
+    /// `NOT_FOUND` when no activity runs under the key, `INVALID_INPUT` when the input names another id or
+    /// revision than it was given, and whatever [`LiveActivity::replace_layout`] answers.
+    pub async fn replace(
+        &self,
+        input: impl FnOnce(&str, u64) -> LayoutReplaceInput,
+    ) -> Result<LayoutActivityRecord> {
+        self.0
+            .change(|id, revision| Request::Replace(input(id, revision)), false)
             .await
     }
 

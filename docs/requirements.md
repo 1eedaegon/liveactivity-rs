@@ -478,9 +478,16 @@ the `staleAt` it was given). The person's frequent-pushes setting begins with iO
 `permissions().frequentPushes` is `denied`. An alert comes with an update as on later versions. The widget
 extension can be built for iOS 16.1, and the setup and the README name the floor that activitykit has.
 
-Evidence: `engine_fixtures::req_i_016_the_engines_iphones_begin_with_ios_16_1` and
+An application built with the current Xcode runs there too. With activitykit 0.5.0 to 1.0.4, an application
+whose Rust library was built for iOS 16.1 or later with Swift 6.2 (Xcode 26) did not launch on iOS 16 and 17: the
+bridge referenced ActivityKit's `ActivityStyle`, which the SDK declares from iOS 16.1 and only iOS 18 has, and
+dyld stopped the application. This crate asks for activitykit 1.0.5, whose every import of ActivityKit is weak.
+
+Evidence: `engine_fixtures::req_i_016_the_engines_iphones_begin_with_ios_16_1`,
+`engine_fixtures::req_i_016_the_engine_links_activitykit_weakly` and
 `ios::tests::req_i_016_a_record_without_the_systems_score_has_no_relevance`. activitykit runs iOS 16.1 on no
-simulator of its CI; its tests of the floors are its own.
+simulator of its CI; its tests of the floors are its own, and it saw its host launch on the simulators of iOS 16.2
+and 17.2 with 1.0.5.
 
 ## REQ-I-017 Activities of a later version
 

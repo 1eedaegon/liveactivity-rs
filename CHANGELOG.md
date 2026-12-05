@@ -4,6 +4,15 @@ Releases are prepared by `tools/release.sh` from the subjects of the commits sin
 
 ## Unreleased
 
+## 1.1.1 - 2026-12-05
+
+- chore: the server-push guide says what an FCM push was seen to do on an emulator (#60) (`86687b0`)
+- chore: activitykit 1.0.2, and when the token of a push-started activity comes (#61) (`dc1b9fb`)
+- chore: activitykit 1.0.3 (#62) (`d030e44`)
+- chore: the server-push guide says how long an FCM push took, a gone process included (#63) (`e5b3467`)
+- chore: a PRD for replacing the layout of a running activity (#64) (`6df54fe`)
+- fix: activities are drawn on iOS 17 again, on activitykit 1.0.4 (#66) (`a06eeb6`)
+
 ## 1.1.0 - 2026-12-01
 
 - feat: an activity by its key, a value that keeps the id and counts the revisions (#59) (`0716888`)

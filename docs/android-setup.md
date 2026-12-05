@@ -927,6 +927,13 @@ could not be set, and the activity is kept without one. Send the same start agai
 **An update answers `UNSUPPORTED_FEATURE`.** Its snapshot has another notification style than the
 activity shows, and the device does not offer `styleChange`.
 
+**The application closes at an update or an end of a layout activity, in a debug build.** The call
+ran out of stack: a native crash with serde's readers on top of it, on a thread that the
+application's own frames had half filled, such as a web view's that hands an event over. An
+unoptimized build of this crate 1.2.0 took about 700 KB for such a call, and earlier versions about
+450 KB; from 1.2.1 the calls of a layout activity run within 320 KB, and the backend reads its store
+on a thread of its own. Update the crate. A release build was never near it.
+
 **A layout with a `progress`, or a content of the progress style, answers `NATIVE_ERROR` on
 Android 16.** The application packages an AAR of liveupdate older than 0.3.2, which calls, for
 every segment and point of a progress, a method that only Android 17 has. Take the AAR this guide names:

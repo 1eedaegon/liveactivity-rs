@@ -1281,3 +1281,27 @@ its tests, and in each example, which is an application's code. A test may use t
 
 Evidence: `contract::req_n_002_clippy_denies_unwrap_and_expect_outside_tests`, and the clippy step of CI, which
 takes a warning for an error and runs over every target.
+
+## REQ-N-003 A layout activity on a small stack
+
+The calls of a layout activity leave the stack of their thread to the application. A start, an update, a replace,
+an end and the list of an activity with the deepest layout the contract takes run on a thread with 320 KB of stack
+in an unoptimized build: through the Android default backend, where a layer that a push hands the device does so
+as well, and on iOS. A secondary thread has 512 KB on Apple's platforms and about 1 MB on Android, and the
+application's own frames lie under the call; the thread of a web view that hands an event to the application is
+one such thread.
+
+What takes stack in an unoptimized build is a large value in a frame, which the compiler then keeps there many
+times over. So:
+
+- The Android backend reads its store, and a pushed layer, from JSON on a thread of the reader's own with a stack
+  of 2 MB, and on the caller's thread where no thread is to be had.
+- What the Android backend keeps of an activity has the start's request and the layout of a replace on the heap,
+  and so has the replace that an activity by its key builds, whose call is on the heap as well.
+
+The requests are the application's: made from JSON with `parse_request`, the request of a start with such a layout
+takes a stack of its own to read, about 250 KB in an unoptimized build, on the thread that reads it.
+
+Evidence: `stack::req_n_003_a_layout_activity_runs_on_a_small_stack`,
+`stack::req_n_003_a_pushed_layer_runs_on_a_small_stack` and
+`ios::tests::req_n_003_a_layout_activity_runs_on_a_small_stack`.

@@ -44,11 +44,12 @@ const ACTIONS_KEPT: usize = 32;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Entry {
-    /// The start's request: the activity's own, whatever it shows.
-    pub(crate) origin: LayoutStartInput,
+    /// The start's request: the activity's own, whatever it shows. It is on the heap, and so is what a replace
+    /// brought: an entry that held them itself would take their size in every frame it passes (REQ-N-003).
+    pub(crate) origin: Box<LayoutStartInput>,
     /// What the latest replace brought, which the activity shows in place of the start's layout.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) replaced: Option<Replaced>,
+    pub(crate) replaced: Option<Box<Replaced>>,
     pub(crate) snapshot: LayoutSnapshot,
     /// The projection's `degradedFeatures`.
     pub(crate) degraded: Vec<String>,
@@ -92,7 +93,7 @@ impl Entry {
     fn shows(&self) -> LayoutStartInput {
         match &self.replaced {
             Some(replaced) => replaced.shown_by(&self.origin),
-            None => self.origin.clone(),
+            None => (*self.origin).clone(),
         }
     }
 
@@ -115,7 +116,7 @@ impl Entry {
     fn taking(
         &self,
         snapshot: LayoutSnapshot,
-        replace: Option<Replaced>,
+        replace: Option<Box<Replaced>>,
         degraded: Vec<String>,
     ) -> Self {
         let left = match &replace {
@@ -135,7 +136,7 @@ impl Entry {
 /// A content for an activity: a snapshot, and for a replace the layout it comes with.
 struct Content {
     snapshot: LayoutSnapshot,
-    replace: Option<Replaced>,
+    replace: Option<Box<Replaced>>,
 }
 
 /// The entries by liveupdate id, and by `pending:<key>` while a start is under way.
@@ -155,7 +156,8 @@ pub(crate) struct FileStore {
 impl Store for FileStore {
     fn load(&self) -> Result<Entries> {
         match fs::read(&self.path) {
-            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| Error::native()),
+            // On a stack of the reader's own: the entries hold whole requests (REQ-N-003).
+            Ok(bytes) => crate::reader::read(&bytes).ok_or_else(Error::native),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Entries::new()),
             Err(_) => Err(Error::native()),
         }
@@ -321,7 +323,7 @@ impl<D: liveupdate::Driver, S: Store> Layouts<D, S> {
                 start_at: begins.map(|scheduled| scheduled.at),
             };
             let entry = Entry {
-                origin: input.clone(),
+                origin: Box::new(input.clone()),
                 replaced: None,
                 snapshot: input.snapshot.clone(),
                 degraded: projection.degraded,
@@ -373,7 +375,7 @@ impl<D: liveupdate::Driver, S: Store> Layouts<D, S> {
         let alert = input.alert.clone();
         let snapshot = for_android(input.snapshot.clone());
         let content = Content {
-            replace: Some(Replaced::of(&input, &snapshot)),
+            replace: Some(Box::new(Replaced::of(&input, &snapshot))),
             snapshot,
         };
         let record = self.replace(
@@ -423,7 +425,7 @@ impl<D: liveupdate::Driver, S: Store> Layouts<D, S> {
             .map(|snapshot| Content {
                 replace: layout
                     .as_ref()
-                    .map(|replace| Replaced::of(replace, &snapshot)),
+                    .map(|replace| Box::new(Replaced::of(replace, &snapshot))),
                 snapshot,
             });
         // The final content is checked before the device is asked, so that a request that is wrong everywhere is
@@ -597,7 +599,7 @@ impl<D: liveupdate::Driver, S: Store> Layouts<D, S> {
             ));
         }
         if snapshot.revision == entry.snapshot.revision {
-            return if entry.has(&snapshot, replace.as_ref()) {
+            return if entry.has(&snapshot, replace.as_deref()) {
                 Ok(current.clone())
             } else {
                 Err(Error::new(

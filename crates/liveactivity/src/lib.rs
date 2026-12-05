@@ -70,6 +70,8 @@ mod models;
 mod native;
 pub mod push;
 #[cfg(feature = "app")]
+mod reader;
+#[cfg(feature = "app")]
 mod service;
 #[cfg(feature = "testkit")]
 pub mod testkit;

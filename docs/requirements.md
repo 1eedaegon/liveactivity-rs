@@ -100,7 +100,7 @@ and a request under another command's name are refused.
 The request fixtures of the activitykit version this crate builds with get the same verdict here, except where
 this crate's contract takes a member that activitykit's does not. A replace is one command of its own here
 (REQ-C-015): what the engine writes as an `update_layout` with a `layout` gets its verdict as this crate's
-`replace_layout`, and is `INVALID_INPUT` under this crate's `update_layout`. Each valid one also reads by serde alone into
+`replace_layout`, and is `INVALID_INPUT` under `update_layout`. Each valid one also reads by serde alone into
 this crate's typed requests, passes their check, and weighs written back what the fixture states; an end is
 written as it was read.
 
@@ -291,8 +291,12 @@ update's `id`, `snapshot` and optional `alert` with a `layout` and optional `sty
   keys or the types of the content before.
 - **`update_layout` takes no layout.** A request with one is `INVALID_INPUT`, as before.
 - **The lifecycle is an update's.** A higher revision replaces the layout, the styles and the values. A lower one is
-  `STALE_REVISION`. The same revision with the same layout, styles and values answers the record, and with other
-  content is `CONFLICT`. An unknown or ended id is `NOT_FOUND`, and so is the id of a template activity.
+  `STALE_REVISION`. The same revision answers the record where the activity has that content already, and is
+  `CONFLICT` with other content. The layout of a replace is part of the content, and the content of a start has
+  none: a replace again, with the layout, styles and values of the replace the activity took, answers the record,
+  and a replace at the revision of an activity that never took one is `CONFLICT`, whatever layout it brings. An
+  update names no layout: at that revision with those values it answers the record. An unknown or ended id is
+  `NOT_FOUND`, and so is the id of a template activity.
 - **What the activity shows.** After a replace, an update and the last content of an end keep the keys and the
   types of the replace's values and are checked against its layout and styles. `LayoutStartInput::replaced_by`
   gives the start as the activity is after a replace, for `validate_update` and `validate_end` of the requests
@@ -557,7 +561,9 @@ shown.
 
 Evidence: `ios::tests::req_i_020_a_replace_hands_the_kit_the_layout_with_its_values`,
 `ios::kit::tests::req_i_020_the_kits_update_takes_the_layout` and
-`engine_fixtures::req_i_020_the_engine_carries_a_replaced_layout_in_the_content`. activitykit measured the drawing
+`engine_fixtures::req_i_020_the_engine_carries_a_replaced_layout_in_the_content`, which reads the 3900 bytes and
+the widget's choice of layout in the engine's Swift source: the check itself runs in Swift, and the engine's own
+tests drive it. activitykit measured the drawing
 and the sizes on simulators of iOS 16.1 to 26.3 and by pushes to an iPhone XS with iOS 18.7
 ([docs/design/layout-replace](design/layout-replace/PRD.md)); its tests of the lifecycle are its own.
 
@@ -1231,6 +1237,8 @@ The last content of an end may come with its layout, `Message::end(key).snapshot
 on a message that is no end with a last content is `INVALID_INPUT`, and so are styles without a layout to belong
 to. The layer's member of the end carries the layout, and the device takes the last content as a replace and then
 ends the activity; where it cannot take the replace, it answers the replace's refusal and the activity runs on.
+That is Android's alone: the one refusal a valid replace meets there, another notification style on a device that
+keeps its style, has no like on iOS.
 
 Evidence: `push::req_p_010_a_replace_to_an_fcm_target`,
 `push::req_p_010_an_end_carries_the_layout_of_its_last_content`,

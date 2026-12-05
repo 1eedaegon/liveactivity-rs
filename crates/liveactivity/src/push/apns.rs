@@ -2,7 +2,7 @@
 
 use super::{Application, Event, Message, Platform, Priority, Request, Target};
 use crate::{
-    EndPolicy, Error, LayoutEndInput, LayoutPush, LayoutReplaceInput, LayoutSnapshot,
+    EndPolicy, Error, Layout, LayoutEndInput, LayoutPush, LayoutReplaceInput, LayoutSnapshot,
     LayoutUpdateInput, Result, Validate, layout::kit_layout,
 };
 use activitykit::{
@@ -110,60 +110,8 @@ fn payload(message: &Message) -> Result<Payload> {
                 snapshot,
             )
         }
-        // A replace is an update whose content state carries the layout and its styles: iOS replaces the content
-        // whole, so the layout travels with every content after it.
-        Event::Replace { layout, snapshot } => {
-            let replace = LayoutReplaceInput {
-                styles: message.styles.clone(),
-                alert: message.alert.clone(),
-                ..LayoutReplaceInput::new(
-                    message.key.clone(),
-                    (**layout).clone(),
-                    (**snapshot).clone(),
-                )
-            };
-            replace.validate()?;
-            content(
-                Payload::update(Values::from(snapshot.values.clone()))
-                    .revision(snapshot.revision)
-                    .layout(kit_layout(replace.layout, replace.styles)),
-                snapshot,
-            )
-        }
-        Event::End => {
-            let policy = message.policy.clone().unwrap_or(EndPolicy::Default {});
-            let end = LayoutEndInput {
-                id: message.key.clone(),
-                policy: policy.clone(),
-                snapshot: message.final_content.clone(),
-            };
-            end.validate()?;
-            let ended = match (&message.final_content, &message.final_layout) {
-                // The last content with its layout: after a replace iOS needs the layout again. The payload checks
-                // the layout with the values when it is written, as it checks a replace.
-                (Some(snapshot), Some(layout)) => content(
-                    Payload::end_with(Values::from(snapshot.values.clone()))
-                        .revision(snapshot.revision)
-                        .layout(kit_layout((**layout).clone(), message.styles.clone())),
-                    snapshot,
-                ),
-                (Some(snapshot), None) => content(
-                    Payload::end_with(Values::from(snapshot.values.clone()))
-                        .revision(snapshot.revision),
-                    snapshot,
-                ),
-                (None, _) => Payload::end(),
-            };
-            match policy {
-                EndPolicy::Immediate {} => {
-                    // At once: the time of sending, or now when that is later.
-                    let now = SystemTime::now();
-                    ended.dismiss_at(sent_at.map_or(now, |at| at.min(now)))
-                }
-                EndPolicy::After { at } => ended.dismiss_at(time(at)),
-                EndPolicy::Default {} => ended,
-            }
-        }
+        Event::Replace { layout, snapshot } => replaced(message, layout, snapshot)?,
+        Event::End => ended(message, sent_at)?,
     };
     let payload = match &message.alert {
         Some(alert) => {
@@ -175,6 +123,56 @@ fn payload(message: &Message) -> Result<Payload> {
     Ok(match sent_at {
         Some(at) => payload.sent_at(at),
         None => payload,
+    })
+}
+
+/// A replace: an update whose content state carries the layout and its styles. iOS replaces the content whole, so
+/// the layout travels with every content after it.
+fn replaced(message: &Message, layout: &Layout, snapshot: &LayoutSnapshot) -> Result<Payload> {
+    let replace = LayoutReplaceInput {
+        styles: message.styles.clone(),
+        alert: message.alert.clone(),
+        ..LayoutReplaceInput::new(message.key.clone(), layout.clone(), snapshot.clone())
+    };
+    replace.validate()?;
+    let update = Payload::update(Values::from(snapshot.values.clone()))
+        .revision(snapshot.revision)
+        .layout(kit_layout(replace.layout, replace.styles));
+    Ok(content(update, snapshot))
+}
+
+/// An end: with its last content, and the layout that content comes with, and the time it leaves the screen.
+fn ended(message: &Message, sent_at: Option<SystemTime>) -> Result<Payload> {
+    let policy = message.policy.clone().unwrap_or(EndPolicy::Default {});
+    let end = LayoutEndInput {
+        id: message.key.clone(),
+        policy: policy.clone(),
+        snapshot: message.final_content.clone(),
+    };
+    end.validate()?;
+    let ended = match (&message.final_content, &message.final_layout) {
+        // The last content with its layout: after a replace iOS needs the layout again. The payload checks the
+        // layout with the values when it is written, as it checks a replace.
+        (Some(snapshot), Some(layout)) => content(
+            Payload::end_with(Values::from(snapshot.values.clone()))
+                .revision(snapshot.revision)
+                .layout(kit_layout((**layout).clone(), message.styles.clone())),
+            snapshot,
+        ),
+        (Some(snapshot), None) => content(
+            Payload::end_with(Values::from(snapshot.values.clone())).revision(snapshot.revision),
+            snapshot,
+        ),
+        (None, _) => Payload::end(),
+    };
+    Ok(match policy {
+        EndPolicy::Immediate {} => {
+            // At once: the time of sending, or now when that is later.
+            let now = SystemTime::now();
+            ended.dismiss_at(sent_at.map_or(now, |at| at.min(now)))
+        }
+        EndPolicy::After { at } => ended.dismiss_at(time(at)),
+        EndPolicy::Default {} => ended,
     })
 }
 

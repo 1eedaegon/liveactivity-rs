@@ -460,8 +460,9 @@ request is an update's (`id`, `snapshot`, optionally `alert`) with a `layout` an
 
 It is checked as the content of a start: the rules of the layout and of the styles, every
 reference to a value, and the [weight](#payload-weight) of the layout, the styles and the values
-together. Its revision follows the rule of an update: the same revision with the same layout,
-styles and values answers the record, and with other content is `CONFLICT`.
+together. Its revision follows the rule of an update. The layout is part of the content: the same
+replace again answers the record, and a replace at the revision of an activity that never took one
+is `CONFLICT`, whatever layout it brings, since the content of a start has no layout of its own.
 
 After a replace the activity shows the new layout. An update and the last content of an end are
 checked against it, and keep the keys and the types of the replace's values. What the start said

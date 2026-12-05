@@ -3823,6 +3823,17 @@ fn req_a_041_a_replace_keeps_the_rules_of_a_revision() {
     ));
     let record = block_on(live.start_layout(ride("ride:7", None))).unwrap();
     let id = record.id.as_str();
+    // A replace is content with a layout, and the start's content has none: at the start's own revision a replace
+    // is other content, also one that brings the start's layout and values again.
+    let started = ride("ride:7", None);
+    let the_same_again =
+        liveactivity::LayoutReplaceInput::new(id, started.layout.clone(), started.snapshot.clone());
+    assert_eq!(
+        block_on(live.replace_layout(the_same_again))
+            .unwrap_err()
+            .code,
+        "CONFLICT"
+    );
     let replaced = block_on(live.replace_layout(at_the_door(id, 2, "Rate the ride"))).unwrap();
 
     // The same revision with the same layout and values changes nothing and answers the record.

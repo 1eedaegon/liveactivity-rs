@@ -640,10 +640,20 @@ impl LayoutStartInput {
     /// [`validate_update`](Self::validate_update) and [`validate_end`](Self::validate_end).
     #[must_use]
     pub fn replaced_by(&self, replace: &LayoutReplaceInput) -> Self {
+        self.showing(&replace.layout, replace.styles.as_ref(), &replace.snapshot)
+    }
+
+    /// This start with another layout, its styles and its values in place of its own.
+    pub(crate) fn showing(
+        &self,
+        layout: &Layout,
+        styles: Option<&BTreeMap<String, Style>>,
+        snapshot: &LayoutSnapshot,
+    ) -> Self {
         Self {
-            layout: replace.layout.clone(),
-            styles: replace.styles.clone(),
-            snapshot: replace.snapshot.clone(),
+            layout: layout.clone(),
+            styles: styles.cloned(),
+            snapshot: snapshot.clone(),
             ..self.clone()
         }
     }

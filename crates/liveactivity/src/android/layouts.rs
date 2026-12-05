@@ -82,11 +82,7 @@ impl Replaced {
     /// The start `origin` showing this replace: its own key, fallback and options, with the layout, the styles
     /// and the values of the replace, as [`LayoutStartInput::replaced_by`] gives it.
     fn shown_by(&self, origin: &LayoutStartInput) -> LayoutStartInput {
-        let replace = LayoutReplaceInput {
-            styles: self.styles.clone(),
-            ..LayoutReplaceInput::new(String::new(), self.layout.clone(), self.snapshot.clone())
-        };
-        origin.replaced_by(&replace)
+        origin.showing(&self.layout, self.styles.as_ref(), &self.snapshot)
     }
 }
 
@@ -101,11 +97,14 @@ impl Entry {
     }
 
     /// Whether `snapshot`, with the layout of `replace` where it is one, is the content the activity has: the
-    /// same values and, for a replace, the same layout and styles as shown. An update names no layout.
+    /// same values and, for a replace, the layout and styles of the replace it took before. An update names no
+    /// layout. The content of a start has none, so a replace is other content than an activity has that never
+    /// took one, whatever layout it brings: as on iOS, where the layout of a replace is part of the content.
     fn has(&self, snapshot: &LayoutSnapshot, replace: Option<&Replaced>) -> bool {
-        let same_layout = replace.is_none_or(|replaced| {
-            let shown = self.shows();
-            replaced.layout == shown.layout && replaced.styles == shown.styles
+        let same_layout = replace.is_none_or(|replace| {
+            self.replaced.as_ref().is_some_and(|taken| {
+                taken.layout == replace.layout && taken.styles == replace.styles
+            })
         });
         *snapshot == self.snapshot && same_layout
     }

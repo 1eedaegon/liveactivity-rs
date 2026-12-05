@@ -96,7 +96,11 @@ let end = Message::end("delivery:7")
   the start's layout with the pushed values (seen on an iPhone XS with iOS 18.7). So the server keeps the layout
   beside the revision, and an application that replaces a layout its server pushes to tells its server. On Android
   a `Message::update` keeps the layout: the device has it, and takes an end's `.layout` as a replace before it
-  ends. A replace by push comes to the application as a pushed update.
+  ends. Where it cannot take that replace, on a device that keeps a notification's style for a layout of another
+  style, the end is refused and the activity runs on; iOS has no such refusal. A replace by push comes to the
+  application as a pushed update.
+- **Two sizes on iOS.** A push is held by APNs's 4096 bytes for its whole payload, the alert and the layout of a
+  replace included. The application's own update is held by 3900 bytes of content.
 - **An application built before `replace_layout`** draws the start's layout with the replace's values on iOS, and
   does nothing with the message on Android: send a replace only to an application built with this version.
 - **An end is the activity's state.** The application learns it as `Event::State` with `ended`. The last content

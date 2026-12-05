@@ -922,6 +922,18 @@ fn req_i_020_a_replace_hands_the_kit_the_layout_with_its_values() {
     );
     assert!(kit.book().updates.is_empty());
 
+    // A replace is content with a layout, and the start's content has none: at the start's own revision a replace
+    // is other content, also one that brings the start's layout and values again.
+    let started = start("demo:2", "green");
+    let the_same_again = crate::LayoutReplaceInput {
+        styles: started.styles.clone(),
+        ..crate::LayoutReplaceInput::new(&id, started.layout.clone(), started.snapshot.clone())
+    };
+    assert_eq!(
+        code(block_on(apple.replace_layout(the_same_again))),
+        "CONFLICT"
+    );
+
     // The kit's refusals are the contract's: a revision below the one shown, and other content at the same one.
     block_on(apple.replace_layout(arrived(&id, 6))).unwrap();
     assert_eq!(

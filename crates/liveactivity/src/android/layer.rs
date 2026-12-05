@@ -4,8 +4,8 @@
 
 use super::{AndroidFiles, LiveUpdateBackend};
 use crate::{
-    Error, LayoutEndInput, LayoutReplaceInput, LayoutUpdateInput, Result, Validate,
-    push::layer::{Layer, Wire},
+    Error, LayoutEndInput, LayoutReplaceInput, LayoutSnapshot, LayoutUpdateInput, Result, Validate,
+    push::layer::{Laid, Layer, Wire},
 };
 use liveupdate::{Driver, ErrorCode, push::outcome};
 use serde::{Deserialize, Serialize};
@@ -77,21 +77,11 @@ impl<D: Driver + 'static> LiveUpdateBackend<D> {
                 };
                 Ok(layouts.update(&self.engine, input)?.id)
             }
-            Layer::Replace {
-                layout,
-                styles,
-                snapshot,
-                alert,
-            } => {
-                let input = LayoutReplaceInput {
-                    styles,
-                    alert,
-                    ..LayoutReplaceInput::new(key.clone(), *layout, snapshot)
-                };
+            Layer::Replace(input) => {
                 input.validate()?;
                 let input = LayoutReplaceInput {
                     id: live()?,
-                    ..input
+                    ..*input
                 };
                 Ok(layouts.replace_layout(&self.engine, input)?.id)
             }
@@ -106,18 +96,7 @@ impl<D: Driver + 'static> LiveUpdateBackend<D> {
                     snapshot,
                 };
                 input.validate()?;
-                // A last content that comes with its layout is a replace, checked as one, and then the end.
-                let replace = match (layout, &input.snapshot) {
-                    (Some((layout, styles)), Some(last)) => {
-                        let replace = LayoutReplaceInput {
-                            styles,
-                            ..LayoutReplaceInput::new(key.clone(), *layout, last.clone())
-                        };
-                        replace.validate()?;
-                        Some(replace)
-                    }
-                    _ => None,
-                };
+                let replace = last_as_a_replace(&key, layout, input.snapshot.as_ref())?;
                 let input = LayoutEndInput {
                     id: live()?,
                     ..input
@@ -126,6 +105,24 @@ impl<D: Driver + 'static> LiveUpdateBackend<D> {
             }
         }
     }
+}
+
+/// The last content of an end that comes with its layout, as the replace it is taken as before the end, checked as
+/// one.
+fn last_as_a_replace(
+    key: &str,
+    layout: Option<Laid>,
+    last: Option<&LayoutSnapshot>,
+) -> Result<Option<LayoutReplaceInput>> {
+    let (Some((layout, styles)), Some(last)) = (layout, last) else {
+        return Ok(None);
+    };
+    let replace = LayoutReplaceInput {
+        styles,
+        ..LayoutReplaceInput::new(key, *layout, last.clone())
+    };
+    replace.validate()?;
+    Ok(Some(replace))
 }
 
 /// The largest revision the AAR's event store takes, as JSON's safe integers.

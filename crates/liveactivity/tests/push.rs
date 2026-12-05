@@ -1000,6 +1000,23 @@ fn req_p_011_an_end_carries_its_layout_to_apns() {
         .unwrap();
     assert_eq!(body(&request), written);
 
+    // To a channel as well, and not to the push-to-start token.
+    let channel = Target::ApnsChannel {
+        channel: "dHJhdmVsLWNoYW5uZWwtMDE=".into(),
+    };
+    let broadcast = end.request(&channel, &app).unwrap();
+    assert_eq!(
+        body(&broadcast)["aps"]["content-state"]["layout"],
+        aps["content-state"]["layout"]
+    );
+    let push_to_start = Target::ApnsPushToStart {
+        token: TOKEN.into(),
+    };
+    assert_eq!(
+        end.request(&push_to_start, &app).unwrap_err().code,
+        "INVALID_INPUT"
+    );
+
     // The last content is checked against the layout it comes with.
     assert_eq!(
         Message::end("delivery:7")

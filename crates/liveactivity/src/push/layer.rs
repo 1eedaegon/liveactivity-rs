@@ -42,12 +42,8 @@ pub(crate) enum Layer {
         snapshot: LayoutSnapshot,
         alert: Option<Alert>,
     },
-    Replace {
-        layout: Box<Layout>,
-        styles: Option<BTreeMap<String, Style>>,
-        snapshot: LayoutSnapshot,
-        alert: Option<Alert>,
-    },
+    /// The replace, named by the activity's key where the application's call has the id.
+    Replace(Box<crate::LayoutReplaceInput>),
     End {
         snapshot: Option<LayoutSnapshot>,
         policy: EndPolicy,
@@ -148,12 +144,12 @@ impl Wire {
         ) {
             ("replace", None, Some(snapshot), None) => {
                 let (layout, styles) = layout.ok_or_else(refused)?;
-                Ok(Layer::Replace {
-                    layout,
+                let replace = crate::LayoutReplaceInput {
                     styles,
-                    snapshot,
                     alert: self.alert,
-                })
+                    ..crate::LayoutReplaceInput::new(self.activity_key, *layout, snapshot)
+                };
+                Ok(Layer::Replace(Box::new(replace)))
             }
             ("start", Some(start), None, None) if start.activity_key == self.activity_key => {
                 Ok(Layer::Start(Box::new(start)))

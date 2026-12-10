@@ -4,6 +4,11 @@ Releases are prepared by `tools/release.sh` from the subjects of the commits sin
 
 ## Unreleased
 
+## 1.2.2 - 2026-12-10
+
+- ci: bump taiki-e/install-action from 2.90.11 to 2.90.13 in the actions group (#69) (`c1f16f2`)
+- fix: serde_json 1.0.157, past three advisories (#70) (`f06f004`)
+
 ## 1.2.1 - 2026-12-05
 
 - fix: a layout activity's calls run on a small stack again (#68) (`078d055`)

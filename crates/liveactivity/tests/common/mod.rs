@@ -77,13 +77,13 @@ impl MemoryState {
         } else {
             PromotionState::NotApplicable
         };
-        let observation = Observation {
-            id: record.id.clone(),
-            snapshot: record.snapshot.clone(),
-            state: ActivityState::Active,
-            promotion_requested: record.promotion_requested,
+        let observation = Observation::new(
+            record.id.clone(),
+            record.snapshot.clone(),
+            ActivityState::Active,
+            record.promotion_requested,
             promotion_state,
-        };
+        );
         if self.delay_listing {
             self.unlisted.insert(record.id.clone(), observation);
         } else {
@@ -135,16 +135,14 @@ impl Default for MemoryDriver {
     fn default() -> Self {
         Self {
             state: Arc::new(Mutex::new(MemoryState {
-                capabilities: Capabilities {
-                    supported: true,
-                    notifications_enabled: true,
-                    promotion_enabled: false,
-                    presentation: PresentationCapabilities {
-                        actions: true,
-                        events: true,
-                        ..PresentationCapabilities::default()
-                    },
-                },
+                capabilities: Capabilities::default()
+                    .with_supported(true)
+                    .with_notifications_enabled(true)
+                    .with_presentation(
+                        PresentationCapabilities::default()
+                            .with_actions(true)
+                            .with_events(true),
+                    ),
                 records: Vec::new(),
                 observed: BTreeMap::new(),
                 finals: BTreeMap::new(),
@@ -338,12 +336,13 @@ impl Driver for MemoryDriver {
             ));
         }
         // The lifecycle has no clock: the Android side says that a stale time has come.
-        let listed = |observation: &Observation| Observation {
-            state: match observation.snapshot.stale_at {
-                Some(stale_at) if stale_at <= state.now => ActivityState::Stale,
-                _ => ActivityState::Active,
-            },
-            ..observation.clone()
+        let listed = |observation: &Observation| {
+            observation
+                .clone()
+                .with_state(match observation.snapshot.stale_at {
+                    Some(stale_at) if stale_at <= state.now => ActivityState::Stale,
+                    _ => ActivityState::Active,
+                })
         };
         Ok(state.observed.values().map(listed).collect())
     }
@@ -400,13 +399,15 @@ impl Driver for MemoryDriver {
             };
             state.records.iter().any(waits) && !state.observed.contains_key(*id)
         };
-        let report = |id: &String| StartReport {
-            id: id.clone(),
-            outcome: if state.unlisted.contains_key(id) {
-                StartOutcome::Posted
-            } else {
-                StartOutcome::Gone
-            },
+        let report = |id: &String| {
+            StartReport::new(
+                id.clone(),
+                if state.unlisted.contains_key(id) {
+                    StartOutcome::Posted
+                } else {
+                    StartOutcome::Gone
+                },
+            )
         };
         Ok(state.begun.iter().filter(scheduled).map(report).collect())
     }

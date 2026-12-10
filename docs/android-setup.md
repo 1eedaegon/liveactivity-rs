@@ -19,14 +19,14 @@ A tap -> the AAR's receiver stores it -> sync_events() -> the event sink
 
 ## 1. Add the AAR
 
-Put `liveupdate-android-0.12.3.aar` from liveupdate's
+Put `liveupdate-android-1.1.0.aar` from liveupdate's
 [release](https://github.com/1eedaegon/liveupdate-rs/releases) into `app/libs/`. The AAR is written
 in Kotlin, and a file dependency brings no dependencies of its own, so add the Kotlin standard
 library too, and in a watch application the library of [its Ongoing Activity](#a-watch):
 
 ```kotlin
 dependencies {
-    implementation(files("libs/liveupdate-android-0.12.3.aar"))
+    implementation(files("libs/liveupdate-android-1.1.0.aar"))
     implementation("org.jetbrains.kotlin:kotlin-stdlib:2.2.10") // or newer
     implementation("androidx.wear:wear-ongoing:1.1.0") // a watch application only
 }
@@ -206,23 +206,12 @@ let mut snapshot = LayoutSnapshot::new(1, values);
 snapshot.android = Some(AndroidContent {
     title: "Delivery 7".into(),
     status: "2 stops away".into(),
-    presentation: AndroidPresentation {
-        short_critical_text: Some("8 min".into()),
-        // Every member that is not named stays unset.
-        ..AndroidPresentation::new(PresentationStyle::Progress(ProgressStyle {
-            progress: 60,
-            indeterminate: false,
-            styled_by_progress: true,
-            segments: vec![
-                ProgressSegment { length: 60, id: None, color: Some(0xFF00_7F00), semantic_style: None },
-                ProgressSegment { length: 40, id: None, color: None, semantic_style: None },
-            ],
-            points: Vec::new(),
-            start_icon: None,
-            end_icon: None,
-            tracker_icon: None,
-        }))
-    },
+    // Every member that no setter names stays unset.
+    presentation: AndroidPresentation::new(PresentationStyle::Progress(ProgressStyle::new(
+        60,
+        vec![ProgressSegment::new(60).with_color(0xFF00_7F00), ProgressSegment::new(40)],
+    )))
+    .with_short_critical_text("8 min"),
 });
 live.update_layout(LayoutUpdateInput::new(&record.id, snapshot)).await?;
 ```
@@ -244,14 +233,9 @@ of sending a tap:
 snapshot.android = Some(AndroidContent {
     title: "Delivery 7".into(),
     status: "2 stops away".into(),
-    presentation: AndroidPresentation {
-        open_url: Some("myapp://delivery/7".into()),
-        actions: vec![NotificationAction {
-            open_url: Some("myapp://delivery/7/map".into()),
-            ..NotificationAction::new("map", "Map")
-        }],
-        ..AndroidPresentation::new(PresentationStyle::Standard)
-    },
+    presentation: AndroidPresentation::new(PresentationStyle::Standard)
+        .with_open_url("myapp://delivery/7")
+        .with_actions(vec![NotificationAction::new("map", "Map").with_open_url("myapp://delivery/7/map")]),
 });
 ```
 
@@ -305,10 +289,7 @@ header. And a start may say what a secure lock screen shows of a private activit
 
 ```rust
 let mut options = AndroidOptions::new(AndroidVisibility::Private);
-options.public_version = Some(PublicVersion {
-    title: "Delivery".into(),
-    status: "On the way".into(),
-});
+options.public_version = Some(PublicVersion::new("Delivery", "On the way"));
 start.android = Some(options);
 ```
 
@@ -372,10 +353,8 @@ by its action id; an Android content's action names its own.
 ```rust
 use liveactivity::{ActionTarget, AndroidOptions, AndroidVisibility, TargetKind};
 
-let record = ActionTarget {
-    action: Some("com.example.RECORD".into()),
-    ..ActionTarget::new(TargetKind::ForegroundService, "com.example.RecorderService")
-};
+let record = ActionTarget::new(TargetKind::ForegroundService, "com.example.RecorderService")
+    .with_action("com.example.RECORD");
 start.android = Some(AndroidOptions::new(AndroidVisibility::Public).with_target("record", record));
 ```
 

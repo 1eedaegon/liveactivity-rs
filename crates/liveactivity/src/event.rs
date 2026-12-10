@@ -103,6 +103,9 @@ pub enum PushCommand {
     Update,
     /// An end.
     End,
+    /// A replace of a layout, where the device stores one (liveupdate 1.1.0's AAR,
+    /// `androidPresentation.pushReplace`). Elsewhere a replace by push is reported as an update.
+    Replace,
 }
 
 /// What a platform reports of the application's activities. More kinds may come: match with a `_` arm.

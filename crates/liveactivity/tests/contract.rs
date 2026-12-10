@@ -177,6 +177,29 @@ fn req_c_003_whatever_the_builder_is_not_told_is_the_default() {
     MemoryBackend::new().tap("unknown", "track").unwrap_err();
 }
 
+/// A version as numbers, to compare.
+fn version(text: &str) -> Vec<u64> {
+    text.split('.')
+        .map(|part| part.parse().expect("a number"))
+        .collect()
+}
+
+#[test]
+fn req_n_004_serde_json_is_past_its_advisories() {
+    // REQ-N-004
+    let fixed = version("1.0.157");
+    // What an application resolves from: the requirement of the workspace, which the crate takes. This
+    // repository's own lock cannot be below it.
+    let workspace = include_str!("../../../Cargo.toml");
+    let asked = workspace
+        .lines()
+        .find(|line| line.starts_with("serde_json = "))
+        .and_then(|line| line.split('"').nth(1))
+        .expect("the workspace asks for serde_json");
+    assert!(version(asked) >= fixed, "the manifest asks for {asked}");
+    assert!(include_str!("../Cargo.toml").contains("\nserde_json.workspace = true\n"));
+}
+
 #[test]
 fn req_n_001_the_crate_declares_only_its_engines_and_serde() {
     // REQ-N-001

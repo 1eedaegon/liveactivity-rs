@@ -1308,3 +1308,13 @@ Evidence: `stack::req_n_003_a_layout_activity_runs_on_a_small_stack`,
 `reader::tests::req_n_003_the_reading_takes_none_of_the_callers_stack` and
 `reader::tests::req_n_003_a_readers_panic_is_the_callers`. No test makes a thread fail to start: that the reading
 then runs on the caller's is read in the code.
+
+## REQ-N-004 A JSON reader past its advisories
+
+The crate asks for serde_json 1.0.157 or later, so that no application resolves it to an earlier one. Up to
+1.0.156 a `Value` read from JSON that an application does not trust could overflow the stack (RUSTSEC-2026-0650)
+and a `RawValue` read from a map was not validated (RUSTSEC-2026-0649), and up to 1.0.155 the message of an error
+could hold bytes that are no UTF-8 (RUSTSEC-2026-0659). This crate reads requests, and the member of a pushed
+layer, as JSON.
+
+Evidence: `contract::req_n_004_serde_json_is_past_its_advisories`.

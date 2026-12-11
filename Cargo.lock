@@ -4,9 +4,9 @@ version = 4
 
 [[package]]
 name = "activitykit"
-version = "1.1.0"
+version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9d030f53df559bbe5ec6807f3e76045f096368c0a6b2d65a54264aed98121322"
+checksum = "a1e0448bbb7ac207327d2b4ec01b796e726a810ab57be8db20be46e28f1117ae"
 dependencies = [
  "async-channel",
  "serde",

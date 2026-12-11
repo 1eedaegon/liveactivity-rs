@@ -903,9 +903,9 @@ dependencies = [
 
 [[package]]
 name = "liveupdate"
-version = "0.12.3"
+version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ec681e5d61545720316640413d65f1ba2b8477942d104331181b3d4191900210"
+checksum = "3cf5c426020a0c7ba396b06f6649f763f666fa27d5b7af601186f70a9495dc4c"
 dependencies = [
  "jni",
  "ndk-context",

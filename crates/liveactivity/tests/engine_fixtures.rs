@@ -91,6 +91,15 @@ fn req_a_027_the_setup_names_the_aar_of_the_engine_in_the_lock() {
         .map(|(at, _)| &setup[at..setup[at..].find(".aar").map_or(at, |end| at + end + 4)])
         .collect();
     assert!(named.iter().all(|name| *name == aar), "{named:?}");
+    // And the requirement names the engine and its AAR as the lock has them.
+    let requirements = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/requirements.md");
+    let requirements =
+        fs::read_to_string(requirements).expect("the requirements are in the repository");
+    let built_with = format!("built and tested with liveupdate {version}, whose AAR is `{aar}`");
+    assert!(
+        requirements.contains(&built_with),
+        "REQ-A-027 says: {built_with}"
+    );
 }
 
 #[test]

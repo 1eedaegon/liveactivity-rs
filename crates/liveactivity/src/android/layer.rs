@@ -26,10 +26,16 @@ impl<D: Driver + 'static> LiveUpdateBackend<D> {
         let Some(wire) = Wire::read(member) else {
             return "{}".to_owned();
         };
-        // A replace is reported as the update it is to the AAR, whose event store takes a start, an update and an
-        // end.
+        // A replace is answered as one where the AAR's event store takes it (liveupdate 1.1.0), and elsewhere as
+        // the update it is to the notification: an AAR before stores a start, an update and an end, and drops
+        // any other answer. A device that cannot be asked is answered as the earlier one.
+        let stores_replace = || {
+            self.engine
+                .capabilities()
+                .is_ok_and(|device| device.presentation.push_replace)
+        };
         let command = match wire.command.as_str() {
-            "replace" => "update".to_owned(),
+            "replace" if !stores_replace() => "update".to_owned(),
             command => command.to_owned(),
         };
         let (key, revision) = (wire.activity_key.clone(), wire.revision());

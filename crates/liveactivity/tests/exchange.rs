@@ -3118,6 +3118,44 @@ fn req_e_010_a_handled_tap_is_reported_and_is_no_action() {
 }
 
 #[test]
+fn req_a_038_a_pushed_replace_reaches_the_sink_as_one() {
+    // REQ-A-038
+    use liveactivity::{PushCommand, PushedEvent};
+    let (live, events, driver) = android_with_files("pushed-replace");
+    let record = block_on(live.start_layout(ride("ride:7", None))).unwrap();
+    driver.pushed(&record.id, 0, "replace", "ride:7", Some(1), None);
+    driver.pushed(
+        &record.id,
+        1,
+        "replace",
+        "ride:7",
+        Some(1),
+        Some("CONFLICT"),
+    );
+    block_on(live.sync_events()).unwrap();
+    let pushed: Vec<PushedEvent> = events
+        .try_iter()
+        .filter_map(|event| match event {
+            Event::Pushed(pushed) => Some(pushed),
+            Event::Unknown(_) => panic!("a pushed replace is no event of an unknown kind"),
+            _ => None,
+        })
+        .collect();
+    let replace = |code: Option<&str>| PushedEvent {
+        activity_id: Some(record.id.clone()),
+        activity_key: "ride:7".into(),
+        command: PushCommand::Replace,
+        revision: Some(1),
+        code: code.map(str::to_owned),
+    };
+    assert_eq!(pushed, [replace(None), replace(Some("CONFLICT"))]);
+    assert_eq!(
+        serde_json::to_value(PushCommand::Replace).unwrap(),
+        "replace"
+    );
+}
+
+#[test]
 fn req_a_038_what_a_push_did_reaches_the_sink() {
     // REQ-A-038
     use liveactivity::{PushCommand, PushedEvent};
@@ -3560,6 +3598,54 @@ fn req_a_039_a_layout_activitys_push_comes_as_on_ios() {
     );
     let capabilities = serde_json::to_value(block_on(earlier.capabilities()).unwrap()).unwrap();
     assert_eq!(capabilities["push"], "unsupported");
+}
+
+#[test]
+fn req_a_039_a_pushed_replace_comes_with_the_content_as_on_ios() {
+    // REQ-A-039
+    use liveactivity::push::Message;
+    let driver = MemoryDriver::offering(|offered| {
+        offered.push = true;
+        offered.push_layer = true;
+        offered.style_change = true;
+        offered.push_replace = true;
+    });
+    let backend = LiveUpdateBackend::new(driver.clone()).with_files(
+        liveactivity::android::AndroidFiles::new("Mochi", app_files("layer-replace-events")),
+    );
+    let started: serde_json::Value = serde_json::from_str(
+        &backend.push_layer(&layer_member(&Message::start("x", ride("ride:7", None)))),
+    )
+    .unwrap();
+    let id = started["id"].as_str().unwrap().to_owned();
+    let content = at_the_door("unused", 1, "Rate the ride");
+    backend.push_layer(&layer_member(&Message::replace(
+        "ride:7",
+        content.layout.clone(),
+        content.snapshot.clone(),
+    )));
+    // What the AAR stored: the replace the device took, and one it refused.
+    driver.pushed(&id, 0, "replace", "ride:7", Some(1), None);
+    driver.pushed(&id, 1, "replace", "ride:7", Some(1), Some("CONFLICT"));
+    let (live, events) = connect(backend);
+    block_on(live.sync_events()).unwrap();
+    let kinds: Vec<Event> = events
+        .try_iter()
+        .filter(|event| matches!(event, Event::Pushed(_) | Event::Updated(_)))
+        .collect();
+    assert!(
+        matches!(&kinds[0], Event::Pushed(pushed) if pushed.command == liveactivity::PushCommand::Replace)
+    );
+    // The content the replace brought, with the record the store holds: the values of the new layout.
+    let Event::Updated(updated) = &kinds[1] else {
+        panic!("a replace that was taken comes with its content: {kinds:?}");
+    };
+    assert_eq!(updated.record.snapshot, content.snapshot);
+    // A refusal is the push's event alone.
+    assert!(
+        matches!(&kinds[2], Event::Pushed(pushed) if pushed.code.as_deref() == Some("CONFLICT"))
+    );
+    assert_eq!(kinds.len(), 3);
 }
 
 #[test]
@@ -4040,6 +4126,64 @@ fn req_a_041_a_tap_on_a_replaced_control_still_comes() {
     let listed = block_on(live.list_layout()).unwrap();
     let listed = listed.iter().find(|listed| listed.id == record.id).unwrap();
     assert_eq!(listed.degraded_features, direct.degraded_features);
+}
+
+#[test]
+fn req_p_010_a_device_that_stores_a_replace_is_answered_one() {
+    // REQ-P-010
+    use liveactivity::push::Message;
+    let driver = MemoryDriver::offering(|offered| {
+        offered.push = true;
+        offered.push_layer = true;
+        offered.style_change = true;
+        // liveupdate 1.1.0's AAR: its event store takes a layer's answer `replace`.
+        offered.push_replace = true;
+    });
+    let backend = LiveUpdateBackend::new(driver.clone()).with_files(
+        liveactivity::android::AndroidFiles::new("Mochi", app_files("replace-stored")),
+    );
+    let capabilities = serde_json::to_value(block_on(backend.capabilities()).unwrap()).unwrap();
+    assert_eq!(capabilities["androidPresentation"]["pushReplace"], true);
+    let outcome = |message: &Message| -> serde_json::Value {
+        serde_json::from_str(&backend.push_layer(&layer_member(message))).unwrap()
+    };
+    let started = outcome(&Message::start("ignored", ride("ride:7", None)));
+    let id = started["id"].as_str().unwrap().to_owned();
+
+    // The replace is answered as what it is, taken or refused, and the other commands as before.
+    let content = at_the_door("unused", 1, "Rate the ride");
+    let replace = Message::replace("ride:7", content.layout.clone(), content.snapshot.clone());
+    let replaced = outcome(&replace);
+    assert_eq!(
+        (
+            replaced["command"].as_str(),
+            replaced["id"].as_str(),
+            replaced["revision"].as_u64(),
+            replaced.get("code")
+        ),
+        (Some("replace"), Some(id.as_str()), Some(1), None)
+    );
+    let updated = outcome(&Message::update(
+        "ride:7",
+        asking("unused", 2, "How was it?").snapshot,
+    ));
+    assert_eq!(updated["command"], "update");
+    let stale = outcome(&replace);
+    assert_eq!(
+        (stale["command"].as_str(), stale["code"].as_str()),
+        (Some("replace"), Some("STALE_REVISION"))
+    );
+    // An end that brings its last content's layout is an end.
+    let last = asking("unused", 3, "Thank you").snapshot;
+    let ended = outcome(
+        &Message::end("ride:7")
+            .snapshot(last)
+            .layout(content.layout.clone()),
+    );
+    assert_eq!(
+        (ended["command"].as_str(), ended.get("code")),
+        (Some("end"), None)
+    );
 }
 
 #[test]

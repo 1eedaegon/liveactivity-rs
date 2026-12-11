@@ -938,7 +938,7 @@ Evidence: `exchange::req_a_026_a_start_without_room_in_the_store_is_a_system_lim
 
 ## REQ-A-027 The AAR this crate is built with
 
-The crate is built and tested with liveupdate 0.12.3, whose AAR is `liveupdate-android-0.12.3.aar`. The setup
+The crate is built and tested with liveupdate 1.1.1, whose AAR is `liveupdate-android-1.1.1.aar`. The setup
 document names it, what a watch application adds, and what a crate and an AAR of two versions do together: an
 AAR from 0.7.0 posts a record with a member it does not know without it, and an earlier one refuses such a
 request with `INVALID_INPUT`.
@@ -1125,21 +1125,25 @@ Evidence: `exchange::req_a_037_a_layer_member_runs_the_layout_path`,
 
 An event that liveupdate stored of a push, taken or refused, reaches the sink as
 `Event::Pushed(PushedEvent { activity_id, activity_key, command, revision, code })`: the activity's id, none when
-the push named no live activity; the key the push named; `start`, `update` or `end`; the snapshot's revision, none
-for an end; and the contract's code of a refusal, none when it did what it asked. In JSON
-`{ activityId?, activityKey, command, revision?, code? }`. It was `Event::Unknown` before liveupdate 0.10.0.
+the push named no live activity; the key the push named; `start`, `update` or `end`, and `replace` where the
+device stores one (liveupdate 1.1.0); the snapshot's revision, none for an end; and the contract's code of a
+refusal, none when it did what it asked. In JSON `{ activityId?, activityKey, command, revision?, code? }`. It was
+`Event::Unknown` before liveupdate 0.10.0. `PushCommand` may gain a command: match it with a `_` arm.
 
-Evidence: `exchange::req_a_038_what_a_push_did_reaches_the_sink`.
+Evidence: `exchange::req_a_038_what_a_push_did_reaches_the_sink` and
+`exchange::req_a_038_a_pushed_replace_reaches_the_sink_as_one`.
 
 ## REQ-A-039 A layout activity's push, as on iOS
 
 A push of a layout activity that the backend's store holds reaches the sink beside its `Event::Pushed` as on iOS:
-an update or a start that was taken as `Event::Updated` or `Event::Started`, with the record the store holds. The
+an update, a replace or a start that was taken as `Event::Updated` or `Event::Started`, with the record the store
+holds: a replace's `Event::Updated` has the values of the layout it brought. The
 contract's feature `push` is `supported` on Android where the backend has the application's files, the AAR hands
 the layer's member over (`android_presentation.push_layer`, liveupdate 0.12.0), and the crate is built with
 `android-push`. A list of the activities that fails after the drain costs those two events, not the drained ones.
 
-Evidence: `exchange::req_a_039_a_layout_activitys_push_comes_as_on_ios` and
+Evidence: `exchange::req_a_039_a_layout_activitys_push_comes_as_on_ios`,
+`exchange::req_a_039_a_pushed_replace_comes_with_the_content_as_on_ios` and
 `exchange::req_a_039_a_list_that_fails_after_the_drain_costs_no_drained_event`.
 
 ## REQ-P-001 An application without the server
@@ -1226,9 +1230,11 @@ Evidence: `push_send::req_p_009_a_sender_for_fcm` and `push_send::req_p_009_each
 `Message::replace(key, layout, snapshot)`, with `.styles(..)` and what an update's message takes, replaces the
 layout of the activity of a key. It is checked as `replace_layout` is; styles on another message are
 `INVALID_INPUT`. Its request to an FCM target carries the layer's member with the layout, within FCM's 4096 bytes.
-On the device the layer runs `replace_layout` on the live activity of the key and answers the outcome of an
-update, which is what the AAR's event store takes; a member whose layout or styles do not belong to its command is
-`INVALID_INPUT`: the application learns of it as of a pushed update
+On the device the layer runs `replace_layout` on the live activity of the key. It answers the outcome of a
+`replace` where the AAR's event store takes one (`androidPresentation.pushReplace`, liveupdate 1.1.0), and the
+outcome of an update elsewhere, which is what an AAR before it stores: that one drops any other answer. A member
+whose layout or styles do not belong to its command is `INVALID_INPUT`. The application learns of a replace as a
+pushed `replace` or a pushed `update` accordingly, and either way with the content it brought
 (REQ-A-038, REQ-A-039). An application built before the command reads no message of its version in the member and
 does nothing.
 
@@ -1242,7 +1248,8 @@ keeps its style, has no like on iOS.
 
 Evidence: `push::req_p_010_a_replace_to_an_fcm_target`,
 `push::req_p_010_an_end_carries_the_layout_of_its_last_content`,
-`exchange::req_p_010_a_replace_by_push_runs_on_the_device` and
+`exchange::req_p_010_a_replace_by_push_runs_on_the_device`,
+`exchange::req_p_010_a_device_that_stores_a_replace_is_answered_one` and
 `exchange::req_p_010_an_end_by_push_with_the_layout_of_its_last_content`.
 
 ## REQ-P-011 A replace by push, to an iOS target

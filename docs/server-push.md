@@ -98,7 +98,8 @@ let end = Message::end("delivery:7")
   a `Message::update` keeps the layout: the device has it, and takes an end's `.layout` as a replace before it
   ends. Where it cannot take that replace, on a device that keeps a notification's style for a layout of another
   style, the end is refused and the activity runs on; iOS has no such refusal. A replace by push comes to the
-  application as a pushed update.
+  application as a pushed `replace` where `androidPresentation.pushReplace` is true, which liveupdate 1.1.0's AAR
+  reports, and as a pushed `update` on an AAR before it; either way with the content it brought, as an update's.
 - **Two sizes on iOS.** A push is held by APNs's 4096 bytes for its whole payload, the alert and the layout of a
   replace included. The application's own update is held by 3900 bytes of content.
 - **An application built before `replace_layout`** draws the start's layout with the replace's values on iOS, and

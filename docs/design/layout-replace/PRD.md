@@ -127,7 +127,7 @@ With activitykit 1.1.0:
   binds and the replace no longer sets shows nothing. On Android the message does nothing. A server sends a
   replace only to an application built with it.
 
-## Agreed with activitykit's session
+## Agreed with activitykit
 
 - The content state carries `layout` and `styles` as members of its own, beside `revision`, `values`, `staleAt`
   and `timestamp`, in the shapes a start has. A widget passes over a member it does not know.
@@ -138,7 +138,7 @@ With activitykit 1.1.0:
   with content. The equality of two contents includes the layout, or a replace would be dropped as a repeat.
 - It comes as activitykit 1.1.0, measured first.
 
-## Measured by activitykit's session
+## Measured on iOS
 
 On 2026-12-05, with a content state that carries a layout. On simulators:
 

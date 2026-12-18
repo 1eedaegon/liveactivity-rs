@@ -122,7 +122,7 @@ match sender.send(&message, &target).await {
 ## Order
 
 1. The features, `push::Message` and `Target`, the APNs request, the sender for APNs, the example, with a test
-   server in the tests and the user's APNs key on the user's iPhone at the end.
+   server in the tests and a sandbox APNs key on an iPhone at the end.
 2. FCM, when liveupdate publishes its push path: the request, the sender's FCM part, and Android's event of what a
    push did mapped to `Event::Updated` and `Event::Started`.
 

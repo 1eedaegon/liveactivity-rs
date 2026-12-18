@@ -69,7 +69,7 @@ With liveupdate 0.10.0, now:
 | REQ-A-035 | liveupdate 0.10.0's interfaces are reachable: the feature `android-push` turns on liveupdate's `push`; `liveactivity::liveupdate::push::Payload` comes with the crate; `android_presentation.push` is in the contract and the capabilities; the contract's feature `push` stays `unsupported` on Android. |
 | REQ-A-038 | What a push did reaches the sink as `Event::Pushed`. |
 
-With liveupdate's layer hook (0.12.0, agreed with liveupdate's session and built so: the member `liveupdate.layer`,
+With liveupdate's layer hook (0.12.0: the member `liveupdate.layer`,
 the native method `LiveUpdatePush.nativeLayer(context, member): String`, the helper `liveupdate::push::outcome`, the
 capability `presentation.pushLayer`). The backend remembers its files in `liveactivity/push.json` under
 `Context.getFilesDir()`, from which the entry builds its own in a process that a message started, and the layout
@@ -90,7 +90,7 @@ store's lock is the process's:
   messaging service stays one line: liveupdate's entry hands the layer's member over.
 - **The activity's key.** The server knows it; the store maps it to the id.
 
-## Agreed with liveupdate's session
+## Agreed with liveupdate
 
 - The member `liveupdate.layer`; a map with it and `liveupdate` goes to the layer alone.
 - `LiveUpdatePush.nativeLayer(context, member): String`, whose symbol

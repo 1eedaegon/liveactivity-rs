@@ -439,31 +439,28 @@ live.start_layout(transient).await?;
 What the notification shows, in Android's own terms, instead of the projection
 of the layout: a progress with segments and points, metrics, the text of the
 status chip, icons of actions. The types are liveupdate's, re-exported. Each is
-built on its constructor, which takes what is required: a member that a later
-version adds is then left at its default, and the code still compiles.
+built on its constructor, which takes what is required, and its `with_*`
+setters: a member that a later version adds is then left at its default, and
+the code still compiles.
 
 ```rust
-let segment = |length, color| ProgressSegment { color, ..ProgressSegment::new(length) };
-
 // Which notification styles the device draws.
 let styles = live.capabilities().await?.android_presentation;
 let segmented = styles.is_some_and(|styles| styles.progress_style);
 
 let mut snapshot = LayoutSnapshot::new(3, values);
 let segments = if segmented {
-    vec![segment(60, Some(0xFF00_7F00)), segment(40, None)]
+    vec![ProgressSegment::new(60).with_color(0xFF00_7F00), ProgressSegment::new(40)]
 } else {
-    vec![segment(100, None)]
+    vec![ProgressSegment::new(100)]
 };
 snapshot.android = Some(AndroidContent::new(
     "Delivery 7",
     "2 stops away",
-    AndroidPresentation {
+    // Built on its constructor, a track shows what is ahead of the progress fainter.
+    AndroidPresentation::new(PresentationStyle::Progress(ProgressStyle::new(60, segments)))
         // The text of the status chip, at most 7 characters.
-        short_critical_text: Some("8 min".into()),
-        // Built on its constructor, a track shows what is ahead of the progress fainter.
-        ..AndroidPresentation::new(PresentationStyle::Progress(ProgressStyle::new(60, segments)))
-    },
+        .with_short_critical_text("8 min"),
 ));
 live.update_layout(LayoutUpdateInput::new(id, snapshot)).await?;
 ```
@@ -477,35 +474,28 @@ that uses one it does not offer is `UNSUPPORTED_FEATURE`:
 let capabilities = live.capabilities().await?;
 let offered = capabilities.android_presentation.unwrap_or_default();
 
-snapshot.android = Some(AndroidContent::new(
-    "Delivery 7",
-    "At the door in 4 minutes",
-    AndroidPresentation {
+let mut presentation = AndroidPresentation::new(PresentationStyle::Standard)
+    // In a watch application: this snapshot stays in the tray, off the watch face.
+    .with_wear_ongoing_activity(false);
+if offered.links {
+    presentation = presentation
         // A tap on the notification opens this URL in the application.
-        open_url: offered.links.then(|| "myapp://delivery/7".into()),
+        .with_open_url("myapp://delivery/7")
         // An action that opens a URL sends no tap.
-        actions: if offered.links {
-            vec![NotificationAction {
-                open_url: Some("myapp://delivery/7/map".into()),
-                ..NotificationAction::new("map", "Map")
-            }]
-        } else {
-            Vec::new()
-        },
-        // A countdown in the header, beside the style.
-        chronometer: offered
-            .chronometer
-            .then(|| TimerStyle::new(Timer::new(ends_at - 240_000, ends_at), true)),
-        // What a secure lock screen shows of an activity that started as private.
-        public_version: offered
-            .public_version
-            .then(|| PublicVersion::new("Delivery", "On the way")),
-        sub_text: offered.branding.then(|| "Mochi Express".into()),
-        // In a watch application: this snapshot stays in the tray, off the watch face.
-        wear_ongoing_activity: false,
-        ..AndroidPresentation::new(PresentationStyle::Standard)
-    },
-));
+        .with_actions(vec![NotificationAction::new("map", "Map").with_open_url("myapp://delivery/7/map")]);
+}
+if offered.chronometer {
+    // A countdown in the header, beside the style.
+    presentation = presentation.with_chronometer(TimerStyle::new(Timer::new(ends_at - 240_000, ends_at), true));
+}
+if offered.public_version {
+    // What a secure lock screen shows of an activity that started as private.
+    presentation = presentation.with_public_version(PublicVersion::new("Delivery", "On the way"));
+}
+if offered.branding {
+    presentation = presentation.with_sub_text("Mochi Express");
+}
+snapshot.android = Some(AndroidContent::new("Delivery 7", "At the door in 4 minutes", presentation));
 ```
 
 A snapshot without a content is projected from the layout, in the layout's
@@ -663,6 +653,25 @@ token, and the device runs them as the application's own calls
 and the body for another HTTP client. The steps, from the key to what
 came back, are in [docs/server-push.md](docs/server-push.md); the example
 `push_server` is a server with axum.
+
+On Android the device tells the sink what each push did, as `Event::Pushed`.
+A replace by push comes as `PushCommand::Replace` where the device says
+`android_presentation.push_replace`, and as an update elsewhere; either way
+its content follows as `Event::Updated`:
+
+```rust
+/// The key of the activity whose layout `event` says a push replaced.
+fn replaced_by_push(event: &Event) -> Option<&str> {
+    match event {
+        Event::Pushed(pushed)
+            if pushed.command == PushCommand::Replace && pushed.code.is_none() =>
+        {
+            Some(&pushed.activity_key)
+        }
+        _ => None,
+    }
+}
+```
 
 ### Events
 
@@ -950,10 +959,12 @@ for CI on that commit, tags it and publishes the crate:
 | `!` or a `BREAKING CHANGE:` footer | major, only by running the "Auto release" workflow by hand with `major` checked |
 
 From 1.0 a change that breaks callers comes only in a new major version. That
-covers the Rust API, the JSON contract and its error codes, and the capabilities.
-The engines are re-exported (`liveactivity::activitykit`, `liveactivity::liveupdate`)
-and their types appear in the API, so a new major of an engine is a new major
-here. A rise of the minimum Rust version (1.90 now) is a minor release.
+covers the Rust API of this crate, the JSON contract and its error codes, and
+the capabilities. The engines are re-exported (`liveactivity::activitykit`,
+`liveactivity::liveupdate`) and their types appear in the API; those types
+follow their engine. 1.3.0 took liveupdate 1.x, whose structs are built with a
+constructor and `with_*` setters and no longer with a struct literal. A rise of
+the minimum Rust version (1.90 now) is a minor release.
 
 ## License
 

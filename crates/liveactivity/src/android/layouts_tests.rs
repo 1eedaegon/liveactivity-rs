@@ -18,24 +18,23 @@ struct FakeDriver(Arc<StdMutex<Android>>);
 
 impl liveupdate::Driver for FakeDriver {
     fn capabilities(&self) -> liveupdate::Result<liveupdate::Capabilities> {
-        Ok(liveupdate::Capabilities {
-            supported: true,
-            notifications_enabled: true,
-            promotion_enabled: true,
-            presentation: liveupdate::PresentationCapabilities {
-                standard: true,
-                big_text: true,
-                timer: true,
-                progress_style: true,
-                metric_style: true,
-                actions: true,
-                images: true,
-                events: true,
-                samsung_now_bar: true,
+        Ok(liveupdate::Capabilities::default()
+            .with_supported(true)
+            .with_notifications_enabled(true)
+            .with_promotion_enabled(true)
+            .with_presentation(
                 // The extensions of liveupdate 0.2 are not offered: the rules for a device without them.
-                ..liveupdate::PresentationCapabilities::default()
-            },
-        })
+                liveupdate::PresentationCapabilities::default()
+                    .with_standard(true)
+                    .with_big_text(true)
+                    .with_timer(true)
+                    .with_progress_style(true)
+                    .with_metric_style(true)
+                    .with_actions(true)
+                    .with_images(true)
+                    .with_events(true)
+                    .with_samsung_now_bar(true),
+            ))
     }
     fn read(&self) -> liveupdate::Result<Vec<liveupdate::DriverRecord>> {
         Ok(self.0.lock().unwrap().receipts.clone())
@@ -51,15 +50,15 @@ impl liveupdate::Driver for FakeDriver {
             .unwrap()
             .posted
             .iter()
-            .map(
-                |(id, (snapshot, promotion_requested))| liveupdate::Observation {
-                    id: id.clone(),
-                    snapshot: snapshot.clone(),
-                    state: liveupdate::ActivityState::Active,
-                    promotion_requested: *promotion_requested,
-                    promotion_state: liveupdate::PromotionState::NotPromoted,
-                },
-            )
+            .map(|(id, (snapshot, promotion_requested))| {
+                liveupdate::Observation::new(
+                    id.clone(),
+                    snapshot.clone(),
+                    liveupdate::ActivityState::Active,
+                    *promotion_requested,
+                    liveupdate::PromotionState::NotPromoted,
+                )
+            })
             .collect())
     }
     fn post(&self, record: &liveupdate::DriverRecord) -> liveupdate::Result<()> {
@@ -85,7 +84,7 @@ impl liveupdate::Driver for FakeDriver {
     }
     fn drain_events(&self) -> liveupdate::Result<liveupdate::EventBatch> {
         let events = std::mem::take(&mut self.0.lock().unwrap().events);
-        Ok(liveupdate::EventBatch { events, dropped: 0 })
+        Ok(liveupdate::EventBatch::default().with_events(events))
     }
 }
 
@@ -453,20 +452,17 @@ fn a_stored_tap_comes_out_with_the_activity_key() {
         .layouts
         .start(&f.updates, start("snack:1", values("Snack", 0.2)))
         .unwrap();
-    let tap = |sequence: u64, activity: &str, action: &str| liveupdate::ActivityEvent {
-        sequence,
-        activity_id: activity.into(),
-        occurred_at: 1_000,
-        kind: liveupdate::EventKind::Action {
-            action_id: action.into(),
-        },
+    let tap = |sequence: u64, activity: &str, action: &str| {
+        liveupdate::ActivityEvent::new(
+            sequence,
+            activity,
+            1_000,
+            liveupdate::EventKind::action(action),
+        )
     };
     f.android.0.lock().unwrap().events = vec![
         tap(1, &record.id, "pet"),
-        liveupdate::ActivityEvent {
-            kind: liveupdate::EventKind::Dismissed,
-            ..tap(2, &record.id, "pet")
-        },
+        tap(2, &record.id, "pet").with_kind(liveupdate::EventKind::Dismissed),
         tap(3, "gone", "pet"),
     ];
     // The stored dismissal is no event of the store's: the backend reports it with the other states.
@@ -498,14 +494,12 @@ fn taps_of_undeclared_actions_are_dropped() {
         .layouts
         .start(&f.updates, start("snack:1", values("Snack", 0.2)))
         .unwrap();
-    f.android.0.lock().unwrap().events = vec![liveupdate::ActivityEvent {
-        sequence: 1,
-        activity_id: record.id,
-        occurred_at: 1_000,
-        kind: liveupdate::EventKind::Action {
-            action_id: "feed".into(),
-        },
-    }];
+    f.android.0.lock().unwrap().events = vec![liveupdate::ActivityEvent::new(
+        1,
+        record.id,
+        1_000,
+        liveupdate::EventKind::action("feed"),
+    )];
     assert_eq!(f.layouts.events(&f.updates).unwrap(), []);
 }
 
@@ -799,14 +793,12 @@ fn a_store_that_cannot_be_read_loses_no_tap() {
         .layouts
         .start(&f.updates, start("snack:1", values("Snack", 0.2)))
         .unwrap();
-    f.android.0.lock().unwrap().events = vec![liveupdate::ActivityEvent {
-        sequence: 1,
-        activity_id: record.id.clone(),
-        occurred_at: 1_000,
-        kind: liveupdate::EventKind::Action {
-            action_id: "pet".into(),
-        },
-    }];
+    f.android.0.lock().unwrap().events = vec![liveupdate::ActivityEvent::new(
+        1,
+        record.id.clone(),
+        1_000,
+        liveupdate::EventKind::action("pet"),
+    )];
     f.store.corrupt(true);
     assert_eq!(
         f.layouts.events(&f.updates).unwrap(),

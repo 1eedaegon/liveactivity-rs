@@ -91,6 +91,15 @@ fn req_a_027_the_setup_names_the_aar_of_the_engine_in_the_lock() {
         .map(|(at, _)| &setup[at..setup[at..].find(".aar").map_or(at, |end| at + end + 4)])
         .collect();
     assert!(named.iter().all(|name| *name == aar), "{named:?}");
+    // And the requirement names the engine and its AAR as the lock has them.
+    let requirements = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/requirements.md");
+    let requirements =
+        fs::read_to_string(requirements).expect("the requirements are in the repository");
+    let built_with = format!("built and tested with liveupdate {version}, whose AAR is `{aar}`");
+    assert!(
+        requirements.contains(&built_with),
+        "REQ-A-027 says: {built_with}"
+    );
 }
 
 #[test]
@@ -556,6 +565,37 @@ fn req_a_031_the_aar_has_what_the_setup_names() {
         "android_from_raw",
     ] {
         assert!(setup.contains(named), "the setup names {named}");
+    }
+}
+
+#[test]
+fn req_a_042_the_setup_says_how_a_service_leaves_the_foreground() {
+    // REQ-A-042
+    // liveupdate 1.1.2 posts a service's notification again when Android dropped the post after a burst. It tells
+    // a dropped post from a service that left by its own `stopForeground` only where Android says which it is.
+    let foreground = package("liveupdate")
+        .0
+        .join("android/src/main/java/io/github/eedaegon/liveupdate/LiveUpdateForeground.kt");
+    let foreground =
+        fs::read_to_string(foreground).expect("liveupdate ships its foreground adapter");
+    assert!(
+        foreground.contains("fun detach(service: Service)"),
+        "detach"
+    );
+    assert!(
+        foreground.contains("SHED_CHECK_MS = 1_200L") && foreground.contains("SHED_CHECKS = 3"),
+        "the AAR looks 1.2 s after a post through a service, up to three times"
+    );
+    let setup = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/android-setup.md");
+    let setup = fs::read_to_string(setup).expect("the setup document is in the repository");
+    for said in [
+        "LiveUpdateForeground.detach(this)",
+        "`stopForeground`",
+        "liveupdate 1.1.2",
+        "1.2 s",
+        "within 4 s",
+    ] {
+        assert!(setup.contains(said), "the setup says {said}");
     }
 }
 

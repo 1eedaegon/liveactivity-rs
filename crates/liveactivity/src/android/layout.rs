@@ -122,10 +122,7 @@ pub(crate) fn project(
                 .or_else(|| first_timer(&layout.lock_screen, values)),
         )),
         liveupdate::Template::BigText => {
-            liveupdate::PresentationStyle::BigText(liveupdate::BigTextStyle {
-                text: status.clone(),
-                summary: None,
-            })
+            liveupdate::PresentationStyle::BigText(liveupdate::BigTextStyle::new(status.clone()))
         }
         _ => liveupdate::PresentationStyle::Standard,
     };
@@ -157,15 +154,14 @@ pub(crate) fn project(
     if shown.files.len() > 1 || (!shown.files.is_empty() && large_icon.is_none()) {
         note(&mut degraded, "image");
     }
-    let samsung_now_bar = environment
-        .samsung_now_bar
-        .then(|| liveupdate::SamsungNowBar {
-            primary: Some(title.clone()),
-            secondary: body
-                .clone()
-                .or_else(|| chip.clone())
-                .map(|text| cut(&text, MAX_STATUS)),
-        });
+    let samsung_now_bar = environment.samsung_now_bar.then(|| {
+        let mut bar = liveupdate::SamsungNowBar::default().with_primary(title.clone());
+        bar.secondary = body
+            .clone()
+            .or_else(|| chip.clone())
+            .map(|text| cut(&text, MAX_STATUS));
+        bar
+    });
     for part in [
         // The stale variant of the layout is never drawn.
         (follows_staleness(&layout.lock_screen), "layout.ifStale"),
@@ -182,24 +178,17 @@ pub(crate) fn project(
             degraded.push(part.1.to_owned());
         }
     }
+    let mut presentation = liveupdate::AndroidPresentation::new(style).with_actions(shown.actions);
+    presentation.short_critical_text = chip;
+    presentation.large_icon = large_icon.map(liveupdate::IconSource::AppFile);
+    presentation.samsung_now_bar = samsung_now_bar;
+    presentation.chronometer = chronometer;
+    presentation.open_url = open_url;
+    let mut live =
+        liveupdate::Snapshot::new(snapshot.revision, title, status).with_presentation(presentation);
+    live.stale_at = snapshot.stale_at;
     Projection {
-        snapshot: liveupdate::Snapshot {
-            revision: snapshot.revision,
-            title,
-            status,
-            progress: None,
-            timer: None,
-            stale_at: snapshot.stale_at,
-            presentation: Some(liveupdate::AndroidPresentation {
-                short_critical_text: chip,
-                large_icon: large_icon.map(liveupdate::IconSource::AppFile),
-                actions: shown.actions,
-                samsung_now_bar,
-                chronometer,
-                open_url,
-                ..liveupdate::AndroidPresentation::new(style)
-            }),
-        },
+        snapshot: live,
         degraded,
     }
 }
@@ -313,12 +302,9 @@ fn walk(node: &Node, values: &BTreeMap<String, Value>, shown: &mut Shown) {
             let url = Some(url)
                 .filter(|_| shown.links)
                 .and_then(|url| address(url, values));
-            let action = title
-                .zip(url)
-                .map(|(title, url)| liveupdate::NotificationAction {
-                    open_url: Some(url),
-                    ..liveupdate::NotificationAction::new(id, title)
-                });
+            let action = title.zip(url).map(|(title, url)| {
+                liveupdate::NotificationAction::new(id, title).with_open_url(url)
+            });
             act(shown, action, &inside, "link");
         }
         // A second progress or timer: the notification has one of each.
@@ -474,10 +460,8 @@ fn resolved(member: &Bindable<String>, values: &BTreeMap<String, Value>) -> Opti
 /// does not refuse, and printable ASCII.
 fn address(url: &Bindable<String>, values: &BTreeMap<String, Value>) -> Option<String> {
     let url = resolved(url, values)?;
-    let opened = liveupdate::AndroidPresentation {
-        open_url: Some(url.clone()),
-        ..liveupdate::AndroidPresentation::new(liveupdate::PresentationStyle::Standard)
-    };
+    let opened = liveupdate::AndroidPresentation::new(liveupdate::PresentationStyle::Standard)
+        .with_open_url(url.clone());
     opened.validate().is_ok().then_some(url)
 }
 
@@ -537,21 +521,10 @@ fn first_timer(node: &Node, values: &BTreeMap<String, Value>) -> Option<(f64, f6
 /// neither a tracker icon nor a color to show its value by.
 fn progress_style(fraction: Option<f64>) -> liveupdate::ProgressStyle {
     let fraction = fraction.unwrap_or(0.0);
-    liveupdate::ProgressStyle {
-        progress: (fraction * f64::from(PROGRESS_SCALE)).round() as u32,
-        indeterminate: false,
-        styled_by_progress: true,
-        segments: vec![liveupdate::ProgressSegment {
-            length: PROGRESS_SCALE,
-            id: None,
-            color: None,
-            semantic_style: None,
-        }],
-        points: Vec::new(),
-        start_icon: None,
-        end_icon: None,
-        tracker_icon: None,
-    }
+    liveupdate::ProgressStyle::new(
+        (fraction * f64::from(PROGRESS_SCALE)).round() as u32,
+        vec![liveupdate::ProgressSegment::new(PROGRESS_SCALE)],
+    )
 }
 
 /// A timer whose end is not after its start ends a millisecond after it, as liveupdate needs.
@@ -561,13 +534,10 @@ fn timer_style(timer: Option<(f64, f64, bool)>) -> liveupdate::TimerStyle {
     let ends_at = millis(end)
         .max(started_at.saturating_add(1))
         .min(liveupdate::MAX_TIMESTAMP);
-    liveupdate::TimerStyle {
-        timer: liveupdate::Timer {
-            started_at: started_at.min(ends_at - 1),
-            ends_at,
-        },
+    liveupdate::TimerStyle::new(
+        liveupdate::Timer::new(started_at.min(ends_at - 1), ends_at),
         counts_down,
-    }
+    )
 }
 
 fn millis(value: f64) -> u64 {

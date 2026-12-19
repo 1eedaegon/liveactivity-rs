@@ -4,6 +4,13 @@ Releases are prepared by `tools/release.sh` from the subjects of the commits sin
 
 ## Unreleased
 
+## 1.3.0 - 2026-12-19
+
+- chore: lock activitykit 1.1.1 (#72) (`1895986`)
+- ci: bump taiki-e/install-action from 2.90.13 to 2.90.19 in the actions group (#73) (`a9d331c`)
+- chore: the design notes state what was agreed and measured, not by whom (#74) (`95b4b79`)
+- feat: liveupdate 1.1.2, and a replace by push reported as one (#75) (`7f92e19`)
+
 ## 1.2.2 - 2026-12-10
 
 - ci: bump taiki-e/install-action from 2.90.11 to 2.90.13 in the actions group (#69) (`c1f16f2`)

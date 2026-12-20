@@ -938,7 +938,7 @@ Evidence: `exchange::req_a_026_a_start_without_room_in_the_store_is_a_system_lim
 
 ## REQ-A-027 The AAR this crate is built with
 
-The crate is built and tested with liveupdate 1.1.2, whose AAR is `liveupdate-android-1.1.2.aar`. The setup
+The crate is built and tested with liveupdate 1.1.3, whose AAR is `liveupdate-android-1.1.3.aar`. The setup
 document names it, what a watch application adds, and what a crate and an AAR of two versions do together: an
 AAR from 0.7.0 posts a record with a member it does not know without it, and an earlier one refuses such a
 request with `INVALID_INPUT`.
@@ -1099,6 +1099,16 @@ foreground while its activity runs on calls `LiveUpdateForeground.detach(service
 it left, before API 29 or for a service without a type. The AAR of the lock has that look and that method.
 
 Evidence: `engine_fixtures::req_a_042_the_setup_says_how_a_service_leaves_the_foreground`.
+
+## REQ-A-043 What the application compiles against
+
+The setup says that the application compiles against API 36 or later (`compileSdk = 36`), for liveupdate 1.1.3:
+its AAR's metadata asks that of a host (`minCompileSdk` 36), and its consumer rules let R8 in such a host leave
+the API 37 classes that the AAR names behind version checks. The AARs of liveupdate 1.0.1 to 1.1.2 asked for
+API 37, with which a host on API 36 did not build; the setup says that too, and what the failed build shows. The
+build file and the rules of the locked package have both.
+
+Evidence: `engine_fixtures::req_a_043_the_setup_says_what_the_application_compiles_against`.
 
 ## REQ-A-036 A message to an Android target
 

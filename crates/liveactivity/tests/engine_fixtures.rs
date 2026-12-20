@@ -600,6 +600,38 @@ fn req_a_042_the_setup_says_how_a_service_leaves_the_foreground() {
 }
 
 #[test]
+fn req_a_043_the_setup_says_what_the_application_compiles_against() {
+    // REQ-A-043
+    // The Android Gradle plugin 9 writes a library's own compileSdk into its AAR as what a host must compile
+    // against, unless told otherwise. liveupdate's AARs of 1.0.1 to 1.1.2 so refused a host on API 36, at
+    // `checkDebugAarMetadata`; 1.1.3 asks for 36.
+    let android = package("liveupdate").0.join("android");
+    let build = fs::read_to_string(android.join("build.gradle.kts"))
+        .expect("liveupdate ships its build file");
+    let asked = build
+        .split("aarMetadata {")
+        .nth(1)
+        .and_then(|block| block.split('}').next())
+        .expect("the AAR says what a host compiles against");
+    assert!(asked.contains("minCompileSdk = 36"), "{asked}");
+    let rules = fs::read_to_string(android.join("consumer-rules.pro"))
+        .expect("liveupdate ships its consumer rules");
+    assert!(
+        rules.contains("-dontwarn android.app.Notification$Metric*"),
+        "R8 in a host on API 36 leaves the API 37 classes as they are"
+    );
+    let setup = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/android-setup.md");
+    let setup = fs::read_to_string(setup).expect("the setup document is in the repository");
+    for said in [
+        "compiles against API 36 or later (`compileSdk = 36`)",
+        "liveupdate 1.0.1 to 1.1.2 asked for API 37",
+        "checkDebugAarMetadata",
+    ] {
+        assert!(setup.contains(said), "the setup says: {said}");
+    }
+}
+
+#[test]
 fn req_a_035_the_setup_names_the_aars_push_entry() {
     // REQ-A-035
     // liveupdate 0.10.0 hands a data message to its lifecycle from the host's messaging service, through a native

@@ -4,6 +4,10 @@ Releases are prepared by `tools/release.sh` from the subjects of the commits sin
 
 ## Unreleased
 
+## 1.3.1 - 2026-12-20
+
+- fix: liveupdate 1.1.3, whose AAR an application on API 36 builds with again (#76) (`31db0e6`)
+
 ## 1.3.0 - 2026-12-19
 
 - chore: lock activitykit 1.1.1 (#72) (`1895986`)

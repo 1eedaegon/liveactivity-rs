@@ -13,24 +13,29 @@ A tap -> the AAR's receiver stores it -> sync_events() -> the event sink
 ## Requirements
 
 - Android 8 (API 26) or later: the AAR's minimum SDK.
+- The application compiles against API 36 or later (`compileSdk = 36`).
 - Android 13 (API 33) or later asks the person for the notification permission.
 - Android 16 (API 36) or later can promote the notification to a Live Update, when the person's
   settings and the device's system UI allow it. A successful post does not guarantee promotion.
 
 ## 1. Add the AAR
 
-Put `liveupdate-android-1.1.2.aar` from liveupdate's
+Put `liveupdate-android-1.1.3.aar` from liveupdate's
 [release](https://github.com/1eedaegon/liveupdate-rs/releases) into `app/libs/`. The AAR is written
 in Kotlin, and a file dependency brings no dependencies of its own, so add the Kotlin standard
 library too, and in a watch application the library of [its Ongoing Activity](#a-watch):
 
 ```kotlin
 dependencies {
-    implementation(files("libs/liveupdate-android-1.1.2.aar"))
+    implementation(files("libs/liveupdate-android-1.1.3.aar"))
     implementation("org.jetbrains.kotlin:kotlin-stdlib:2.2.10") // or newer
     implementation("androidx.wear:wear-ongoing:1.1.0") // a watch application only
 }
 ```
+
+The AAR asks the application to compile against API 36 or later, and its own rules keep R8 in a release
+build from stopping at the API 37 classes it names. The AARs of liveupdate 1.0.1 to 1.1.2 asked for API 37:
+with one of them an application on API 36 does not build ([Troubleshooting](#troubleshooting)).
 
 Use the AAR of the liveupdate version this crate depends on; [the two versions](#9-a-crate-and-an-aar-of-two-versions)
 has what happens when they differ. `liveactivity::liveupdate` re-exports that crate. The AAR of 0.2 does not fit: it had another package name, which liveupdate 0.3 took
@@ -890,6 +895,11 @@ crate over the data of a later one.
 
 **The process aborts at startup.** The build uses `panic = "abort"` and `ndk-context` was not
 initialized when `android()` ran.
+
+**The build stops at `checkDebugAarMetadata` or `checkReleaseAarMetadata`: the AAR "requires libraries
+and applications that depend on it to compile against version 37 or later".** The application
+compiles against API 36 with an AAR of liveupdate 1.0.1 to 1.1.2. Take the AAR of step 1, which asks
+for 36, or compile against API 37.
 
 **A start answers `PERMISSION_DENIED`.** Notifications are disabled for the app or its channel.
 Show the permission dialog (step 5), or send the person to the app's notification settings.

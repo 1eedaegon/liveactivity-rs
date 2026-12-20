@@ -912,8 +912,9 @@ activitykit's `ActivityKitWidget` product, and an App Group for images. Live
 Activities need iOS 16.1, or iPadOS 17 on an iPad. The steps are in
 [docs/ios-setup.md](docs/ios-setup.md).
 
-**Android.** The app packages liveupdate's AAR and the Kotlin standard library,
-and the host initializes `ndk-context`, which common Rust Android runtimes do.
+**Android.** The app packages liveupdate's AAR and the Kotlin standard library
+and compiles against API 36 or later, and the host initializes `ndk-context`,
+which common Rust Android runtimes do.
 The default backend draws progress and timer activities as it is. Given the
 folder of the app's files, it also draws layouts, stores images and reports
 taps on buttons:

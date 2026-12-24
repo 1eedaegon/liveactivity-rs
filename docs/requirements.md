@@ -565,7 +565,10 @@ Evidence: `ios::tests::req_i_020_a_replace_hands_the_kit_the_layout_with_its_val
 the widget's choice of layout in the engine's Swift source: the check itself runs in Swift, and the engine's own
 tests drive it. activitykit measured the drawing
 and the sizes on simulators of iOS 16.1 to 26.3 and by pushes to an iPhone XS with iOS 18.7
-([docs/design/layout-replace](design/layout-replace/PRD.md)); its tests of the lifecycle are its own.
+([docs/design/layout-replace](design/layout-replace/PRD.md)); its tests of the lifecycle are its own. A widget
+extension built from activitykit 1.0.5, inside a host built from its `main`, was seen on an iOS 26.3 simulator on
+2026-12-23: after a replace it drew the start's layout, where text bound to a key the replace no longer sets was
+empty, with no crash of the app or the extension. The same host with its own widget drew the replaced layout.
 
 ## REQ-E-002 Started, state and permission events
 

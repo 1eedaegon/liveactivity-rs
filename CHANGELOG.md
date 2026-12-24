@@ -4,6 +4,12 @@ Releases are prepared by `tools/release.sh` from the subjects of the commits sin
 
 ## Unreleased
 
+## 1.3.2 - 2026-12-24
+
+- ci: bump taiki-e/install-action from 2.90.19 to 2.91.3 in the actions group (#77) (`0e60cd3`)
+- chore(deps): bump the cargo group with 3 updates (#78) (`2c7ecc5`)
+- docs: a widget built before activitykit 1.1.0, seen after a replace (`81bd30a`)
+
 ## 1.3.1 - 2026-12-20
 
 - fix: liveupdate 1.1.3, whose AAR an application on API 36 builds with again (#76) (`31db0e6`)
